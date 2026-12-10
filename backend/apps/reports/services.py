@@ -15,7 +15,7 @@ from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
 from django.db.models.functions import Coalesce, TruncDay, TruncMonth
 
 from apps.orders.models import Order, OrderItem, SupplierOrder
-from apps.payments.models import SupplierPayout
+from apps.payments.models import StaffCommission, SupplierPayout
 from apps.suppliers.models import Supplier
 
 O = Order.Status
@@ -64,6 +64,7 @@ def sales_report(start, end, days):
         "delivery_fees": _sum(done, "delivery_fee"),
         "supplier_cost": cost,
         "parts_margin": parts - cost,
+        "staff_commission": _sum(StaffCommission.objects.filter(order__in=done), F("amount") - F("reversed_amount")),
         "margin_percent": round(100 * (parts - cost) / parts, 1) if parts else None,
         "average_order": (revenue / count).quantize(Decimal("1")) if count else None,
         "by_payment_method": [

@@ -14,6 +14,7 @@ interface MarketSettings {
   default_markup_percent: string
   share_min_markup_percent: string
   default_low_stock_threshold: number
+  staff_commission_percent: string
   currency: string
   delivery_fee: string
   free_delivery_threshold: string
@@ -33,6 +34,7 @@ export default function Settings() {
   const form = useForm<FormValues>({
     values: q.data ? {
       default_markup_percent: q.data.default_markup_percent, share_min_markup_percent: q.data.share_min_markup_percent, default_low_stock_threshold: String(q.data.default_low_stock_threshold),
+      staff_commission_percent: q.data.staff_commission_percent,
       delivery_fee: q.data.delivery_fee, free_delivery_threshold: q.data.free_delivery_threshold,
       support_phone: q.data.support_phone, support_whatsapp: q.data.support_whatsapp,
       support_email: q.data.support_email, support_hours: q.data.support_hours,
@@ -71,6 +73,13 @@ export default function Settings() {
           </Field>
           <Field label="Default low-stock alert" htmlFor="low" error={e.default_low_stock_threshold?.message} >
             <Input id="low" type="number" min="0" {...form.register('default_low_stock_threshold')} />
+          </Field>
+        </section>
+        <section className="grid gap-5 surface p-5 sm:grid-cols-2">
+          <h2 className="font-semibold sm:col-span-2">Team commission</h2>
+          <Field label="Commission on completed orders (%)" htmlFor="commission" error={e.staff_commission_percent?.message}
+            hint={`Paid to the team member who handled the order, on its parts subtotal. A KES 10,000 order earns KES ${(100 * Number(form.watch('staff_commission_percent') || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 })}. 0 = off.`}>
+            <Input id="commission" type="number" step="0.05" min="0" {...form.register('staff_commission_percent')} />
           </Field>
         </section>
         <section className="grid gap-5 surface p-5 sm:grid-cols-2">

@@ -77,6 +77,9 @@ admin_urls = [
     path("reports/customers/", reports.CustomersReportView.as_view()),
     path("payouts/", reports.AdminPayoutBalancesView.as_view()),
     path("payouts/<int:pk>/", reports.AdminSupplierStatementView.as_view()),
+    path("commissions/", reports.AdminCommissionBalancesView.as_view()),
+    path("commissions/<int:pk>/", reports.AdminCommissionStatementView.as_view()),
+    path("my-commission/", reports.MyCommissionView.as_view()),
     path("", include(admin_api.urls)),
 ]
 

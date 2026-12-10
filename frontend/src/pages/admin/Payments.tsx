@@ -9,10 +9,11 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { get, qs } from '@/lib/api'
 import { dateTime, money } from '@/lib/format'
 import { useMe } from '@/hooks/useAuth'
+import { CommissionBalances } from './Commission'
 import { PayoutBalances } from './Payouts'
 import type { AdminOrderSummary, OrderRef, Paginated, PaymentRow, PaymentSummary, RefundRow } from '@/lib/types'
 
-const TABS = [['received', 'Received'], ['refunds', 'Refunds'], ['unpaid', 'Unpaid orders'], ['refund_due', 'Refunds due'], ['payouts', 'Supplier payouts']] as const
+const TABS = [['received', 'Received'], ['refunds', 'Refunds'], ['unpaid', 'Unpaid orders'], ['refund_due', 'Refunds due'], ['payouts', 'Supplier payouts'], ['commission', 'Team commission']] as const
 
 function OrderCell({ order }: { order: OrderRef }) {
   return (
@@ -92,7 +93,7 @@ function OrderRows({ view, page, onPage }: { view: 'unpaid' | 'refund_due'; page
 export default function AdminPayments() {
   const [params, setParams] = useSearchParams()
   const fullAdmin = useMe().data?.admin_scope !== 'orders'
-  const tabs = TABS.filter(([v]) => fullAdmin || v !== 'payouts')
+  const tabs = TABS.filter(([v]) => fullAdmin || (v !== 'payouts' && v !== 'commission'))
   const asked = (params.get('tab') ?? 'received') as (typeof TABS)[number][0]
   const tab = tabs.some(([v]) => v === asked) ? asked : 'received'
   const page = Number(params.get('page') ?? 1)
@@ -124,6 +125,7 @@ export default function AdminPayments() {
         )}
       </div>
       {tab === 'payouts' ? <PayoutBalances />
+        : tab === 'commission' ? <CommissionBalances />
         : tab === 'received' || tab === 'refunds'
           ? <MoneyRows kind={tab} search={search} page={page} onPage={onPage} />
           : <OrderRows view={tab} page={page} onPage={onPage} />}

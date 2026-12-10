@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CalendarClock, Check, Eye, EyeOff, PackageCheck, PackageX, Phone, PhoneMissed, Truck, Undo2, Wallet } from 'lucide-react'
+import { ArrowLeft, BadgePercent, CalendarClock, Check, Eye, EyeOff, PackageCheck, PackageX, Phone, PhoneMissed, Truck, Undo2, Wallet } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useMe } from '@/hooks/useAuth'
 import { get, patch, post } from '@/lib/api'
-import { CONDITION_LABEL, date, dateTime, money } from '@/lib/format'
+import { CONDITION_LABEL, date, dateTime, money, moneyCents } from '@/lib/format'
 import type { AdminOrder, AdminOrderItem, PaymentMethod, RefundMethod } from '@/lib/types'
 
 interface Alternative {
@@ -133,6 +133,7 @@ export default function AdminOrderDetail() {
   const allCollected = activeSOs.length > 0 && activeSOs.every((so) => so.status === 'collected')
   const unresolved = o.supplier_orders.some((so) => so.status === 'rejected' && so.items.some((i) => i.status === 'active'))
   const margin = o.supplier_cost === undefined ? null : Number(o.subtotal) - Number(o.supplier_cost)
+  const handlerFixed = o.status === 'completed' || o.status === 'cancelled'
   const checklist = [
     { key: 'person', label: `Spoke to ${o.recipient_name}` },
     { key: 'parts', label: 'Parts and quantities are right' },
@@ -298,6 +299,8 @@ export default function AdminOrderDetail() {
               </ul>
             )}
           </section>
+          <HandlerSection order={o} canChange={fullAdmin && !handlerFixed} busy={busy}
+            onChange={(staff) => call('handler', { staff }, 'Handler changed')} />
           <section className="surface p-4 text-sm">
             <h2 className="mb-2 font-semibold">Internal notes</h2>
             <Textarea rows={3} value={adminNotes} onChange={(e) => setAdminNotes(e.target.value)} aria-label="Internal notes" />
@@ -384,5 +387,33 @@ export default function AdminOrderDetail() {
         }} />
       {dialog?.kind === 'reassign' && <ReassignDialog item={dialog.item} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refresh() }} />}
     </>
+  )
+}
+
+/** Who handles the order (and earns its commission), plus the commission once it completes. */
+function HandlerSection({ order: o, canChange, busy, onChange }: { order: AdminOrder; canChange: boolean; busy: boolean; onChange: (staff: number) => void }) {
+  const team = useQuery({ queryKey: ['admin', 'team'], queryFn: () => get<{ id: number; full_name: string; email: string; is_active: boolean }[]>('/admin/team/'), enabled: canChange })
+  const c = o.commission
+  return (
+    <section className="surface p-4 text-sm">
+      <h2 className="mb-2 flex items-center gap-1.5 font-semibold"><BadgePercent className="size-4" /> Commission</h2>
+      {canChange && team.data ? (
+        <Field label="Handled by" htmlFor="handler" hint="Earns the commission when the order completes.">
+          <NativeSelect id="handler" disabled={busy} value={o.handled_by?.id ?? ''} onChange={(e) => e.target.value && onChange(Number(e.target.value))}>
+            {!o.handled_by && <option value="">Not assigned yet</option>}
+            {team.data.filter((m) => m.is_active || m.id === o.handled_by?.id).map((m) => <option key={m.id} value={m.id}>{m.full_name || m.email}</option>)}
+          </NativeSelect>
+        </Field>
+      ) : (
+        <div className="flex justify-between"><span className="text-muted-foreground">Handled by</span><span>{o.handled_by?.name ?? 'Set when confirmed'}</span></div>
+      )}
+      {c && (
+        <dl className="mt-2 grid gap-1 border-t pt-2">
+          <div className="flex justify-between"><dt className="text-muted-foreground">{c.rate_percent}% of {money(c.base_amount)}</dt><dd className="tabular-nums">{moneyCents(c.amount)}</dd></div>
+          {Number(c.reversed_amount) > 0 && <div className="flex justify-between"><dt className="text-muted-foreground">Taken back (refunds)</dt><dd className="tabular-nums">−{moneyCents(c.reversed_amount)}</dd></div>}
+          <div className="flex justify-between font-semibold"><dt>Earned</dt><dd className="tabular-nums">{moneyCents(c.net_amount)}</dd></div>
+        </dl>
+      )}
+    </section>
   )
 }

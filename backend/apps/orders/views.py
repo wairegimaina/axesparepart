@@ -29,7 +29,7 @@ from .models import Order, OrderEvent, OrderItem, SupplierOrder
 from .serializers import (
     AddressInputSerializer, AddressSerializer, AdminOrderListSerializer, AdminOrderSerializer,
     AdminOrderUpdateSerializer, CartSerializer, CheckoutSerializer, CustomerOrderListSerializer,
-    CustomerOrderSerializer, DispatchSerializer, NoteSerializer, PaymentInSerializer, PaymentSerializer,
+    CustomerOrderSerializer, DispatchSerializer, HandlerSerializer, NoteSerializer, PaymentInSerializer, PaymentSerializer,
     ReasonSerializer, RefundInSerializer, ReassignSerializer, SupplierOrderListSerializer, SupplierOrderSerializer, VerifySerializer,
     quote_payload,
 )
@@ -233,7 +233,7 @@ def ready_to_dispatch(qs):
 class AdminOrderViewSet(OrdersStaffView, mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin,
                         viewsets.GenericViewSet):
     permission_classes = [IsAdmin]
-    orders_staff_denied = ("refund",)  # money going back out stays with full admins
+    orders_staff_denied = ("refund", "handler")  # money going back out, and who earns commission, stay with full admins
     lookup_field = "number"
     http_method_names = ["get", "post", "patch"]
     search_fields = ["number", "customer__email", "customer__full_name", "phone", "recipient_name",
@@ -242,7 +242,7 @@ class AdminOrderViewSet(OrdersStaffView, mixins.ListModelMixin, mixins.RetrieveM
     ordering_fields = ["created_at", "total"]
 
     def get_queryset(self):
-        qs = Order.objects.select_related("customer").prefetch_related(
+        qs = Order.objects.select_related("customer", "handled_by", "staff_commission").prefetch_related(
             Prefetch("supplier_orders", queryset=SupplierOrder.objects.select_related("supplier").prefetch_related("items")),
         )
         if self.action == "list":
@@ -279,7 +279,8 @@ class AdminOrderViewSet(OrdersStaffView, mixins.ListModelMixin, mixins.RetrieveM
         return AdminOrderSerializer
 
     def _detail(self, order):
-        return Response(AdminOrderSerializer(self.get_queryset().get(pk=order.pk)).data)
+        return Response(AdminOrderSerializer(self.get_queryset().get(pk=order.pk),
+                                             context=self.get_serializer_context()).data)
 
     def update(self, request, *args, **kwargs):
         order = self.get_object()
@@ -342,6 +343,18 @@ class AdminOrderViewSet(OrdersStaffView, mixins.ListModelMixin, mixins.RetrieveM
     @action(detail=True, methods=["post"])
     def complete(self, request, number=None):
         return self._detail(services.complete_order(self.get_object(), request.user))
+
+    @action(detail=True, methods=["post"])
+    def handler(self, request, number=None):
+        """Who earns this order's commission."""
+        s = HandlerSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        staff = User.objects.filter(pk=s.validated_data["staff"]).first()
+        if staff is None:
+            raise ValidationError({"staff": "No such team member."})
+        order = services.assign_handler(self.get_object(), request.user, staff)
+        audit(request, "order.handler", order, staff=staff.email)
+        return self._detail(order)
 
     @action(detail=True, methods=["post"])
     def payment(self, request, number=None):

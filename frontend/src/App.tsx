@@ -46,6 +46,8 @@ const AdminDeliveries = lazy(() => import('@/pages/admin/Deliveries'))
 const AdminPayments = lazy(() => import('@/pages/admin/Payments'))
 const AdminReports = lazy(() => import('@/pages/admin/Reports'))
 const AdminSupplierStatement = lazy(() => import('@/pages/admin/Payouts'))
+const AdminMyCommission = lazy(() => import('@/pages/admin/Commission'))
+const AdminCommissionStatement = lazy(() => import('@/pages/admin/Commission').then((m) => ({ default: m.AdminCommissionStatement })))
 const SupplierStatement = lazy(() => import('@/pages/supplier/Statement'))
 const AdminCustomers = lazy(() => import('@/pages/admin/Customers').then((m) => ({ default: m.AdminCustomers })))
 const AdminCustomerDetail = lazy(() => import('@/pages/admin/Customers').then((m) => ({ default: m.AdminCustomerDetail })))
@@ -151,6 +153,8 @@ const router = createBrowserRouter([
           { path: 'deliveries', element: <AdminDeliveries /> },
           { path: 'payments', element: <AdminPayments /> },
           { path: 'payouts/:id', element: <AdminSupplierStatement /> },
+          { path: 'commission', element: <AdminMyCommission /> },
+          { path: 'commissions/:id', element: <AdminCommissionStatement /> },
           { path: 'reports', element: <AdminReports /> },
           { path: 'support', element: <AdminSupportList /> },
           { path: 'support/:number', element: <AdminSupportDetail /> },

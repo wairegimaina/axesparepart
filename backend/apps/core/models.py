@@ -29,6 +29,11 @@ class MarketplaceSettings(models.Model):
         help_text="Suppliers get no share of the markup on parts whose markup is below this. 0 = always share.",
     )
     default_low_stock_threshold = models.PositiveIntegerField(default=5)
+    staff_commission_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal("0.70"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+        help_text="Share of a completed order's parts subtotal paid to the team member who handled it. 0 = off.",
+    )
     currency = models.CharField(max_length=3, default="KES")
     delivery_fee = models.DecimalField(
         max_digits=10, decimal_places=2, default=Decimal("500"),

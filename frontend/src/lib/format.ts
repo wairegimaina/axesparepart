@@ -3,6 +3,12 @@ const kes = new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES',
 export const money = (value: string | number | null | undefined) =>
   value === null || value === undefined || value === '' ? '—' : kes.format(Number(value))
 
+const kesCents = new Intl.NumberFormat('en-KE', { style: 'currency', currency: 'KES', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Money to the cent, for small amounts such as staff commission. */
+export const moneyCents = (value: string | number | null | undefined) =>
+  value === null || value === undefined || value === '' ? '—' : kesCents.format(Number(value))
+
 export const date = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'
 

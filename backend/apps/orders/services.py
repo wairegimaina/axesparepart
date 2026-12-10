@@ -18,6 +18,7 @@ from apps.inventory.models import StockMovement, SupplierListing
 from apps.inventory.pricing import Markups
 from apps.inventory.queries import published_q
 from apps.notifications.service import notify, notify_admins, notify_supplier
+from apps.payments import commissions
 from apps.payments.models import Payment, PaymentMethod, Refund
 from apps.suppliers.models import SupplierMember
 
@@ -292,6 +293,7 @@ def verify_order(order: Order, admin, delivery_fee: Decimal | None = None, note:
     recalculate(order, delivery_fee)
     now = timezone.now()
     order.status, order.verified_by, order.verified_at = O.CONFIRMED, admin, now
+    order.handled_by = order.handled_by or admin
     order.save()
     event(order, "confirmed", "Order confirmed. Your parts are being prepared.", admin, customer=True)
     if note:
@@ -400,6 +402,27 @@ def complete_order(order: Order, admin) -> Order:
         so.save(update_fields=["status", "updated_at"])
         event(order, "completed", "Delivered to the customer. Order complete.", admin, so, supplier=True)
     event(order, "completed", "Order complete.", admin)
+    c = commissions.award(order, admin)
+    if c:
+        event(order, "commission", f"Commission earned by {_name(c.staff)}.", admin)
+    return order
+
+
+def _name(user):
+    return user.full_name or user.email
+
+
+@transaction.atomic
+def assign_handler(order: Order, admin, staff) -> Order:
+    """Full admins pick who earns the order's commission. Fixed once the order completes."""
+    order = _lock(order)
+    _require(order, [O.PENDING, O.CONFIRMED, O.DISPATCHED, O.DELIVERED], "reassign")
+    if not staff.is_marketplace_admin:
+        raise ValidationError({"staff": "Choose an active member of the marketplace team."})
+    if order.handled_by_id != staff.pk:
+        order.handled_by = staff
+        order.save(update_fields=["handled_by", "updated_at"])
+        event(order, "handler", f"Now handled by {_name(staff)}.", admin)
     return order
 
 
@@ -444,6 +467,10 @@ def record_refund(order: Order, admin, amount: Decimal, method: str, reason: str
     order.refresh_from_db()
     _refresh_payment_status(order)
     order.save(update_fields=["payment_status"])
+    if order.status == O.COMPLETED:
+        taken = commissions.reverse_for_refund(order, amount)
+        if taken:
+            event(order, "commission", "Commission reduced for this refund.", admin)
     event(order, "refund", f"Refund of KES {amount:,.0f} sent" + (f" (ref {reference})" if reference else "")
           + f". {reason.strip()}", admin, customer=True)
     notify(order.customer, "refund", f"Refund for order {order.number}", f"KES {amount:,.0f} refunded.",

@@ -1,4 +1,4 @@
-import { BarChart3, Bell, Building2, UserCog, ClipboardCheck, FolderTree, History, LayoutDashboard, LifeBuoy, Settings, ShoppingBag, SlidersHorizontal, Truck, Users, Wallet } from 'lucide-react'
+import { BadgePercent, BarChart3, Bell, Building2, UserCog, ClipboardCheck, FolderTree, History, LayoutDashboard, LifeBuoy, Settings, ShoppingBag, SlidersHorizontal, Truck, Users, Wallet } from 'lucide-react'
 import { PortalLayout, type NavItem } from '@/components/layout/PortalLayout'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useMe } from '@/hooks/useAuth'
@@ -16,6 +16,7 @@ const items: NavItem[] = [
   },
   { label: 'Deliveries', to: '/admin/deliveries', icon: Truck },
   { label: 'Payments', to: '/admin/payments', icon: Wallet },
+  { label: 'My commission', to: '/admin/commission', icon: BadgePercent },
   { label: 'Reports', to: '/admin/reports', icon: BarChart3 },
   { label: 'Help requests', to: '/admin/support', icon: LifeBuoy },
   { label: 'Customers', to: '/admin/customers', icon: Users },
@@ -45,7 +46,7 @@ const items: NavItem[] = [
 ]
 
 /** What orders staff (callers) can open. The backend enforces the same list. */
-const STAFF_PAGES = ['/admin', '/admin/orders', '/admin/deliveries', '/admin/payments', '/admin/support', '/admin/customers',
+const STAFF_PAGES = ['/admin', '/admin/orders', '/admin/deliveries', '/admin/payments', '/admin/commission', '/admin/support', '/admin/customers',
   '/admin/notifications', '/admin/account']
 
 export default function AdminLayout() {

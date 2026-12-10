@@ -583,6 +583,10 @@ export interface AdminOrder extends AdminOrderSummary {
   refunds: RefundRow[]
   amount_refunded: string
   refund_due: string
+  /** Team member who earns the commission when the order completes. */
+  handled_by: { id: number; name: string } | null
+  /** Set once the order completes. Orders staff only see their own. */
+  commission: { staff_id: number; rate_percent: string; base_amount: string; amount: string; reversed_amount: string; net_amount: string; earned_at: string } | null
 }
 
 export interface CheckoutOptions {

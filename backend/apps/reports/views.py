@@ -10,7 +10,9 @@ from rest_framework.views import APIView
 
 from apps.core.audit import audit
 from apps.core.permissions import IsAdmin, SupplierRolePermission
-from apps.payments.models import SupplierPayout
+from apps.accounts.models import User
+from apps.payments import commissions
+from apps.payments.models import StaffCommissionPayout, SupplierPayout
 from apps.suppliers.models import Supplier, SupplierMember
 
 from . import services
@@ -174,3 +176,85 @@ class SupplierStatementView(APIView):
 
     def get(self, request):
         return statement_response(request, request.supplier)
+
+
+# --- Staff commission -----------------------------------------------------------------------
+
+
+COMMISSION_COLUMNS = [("date", "Date"), ("type", "Type"), ("reference", "Reference"), ("base", "Parts subtotal (KES)"),
+                      ("earned", "Earned (KES)"), ("paid", "Paid out (KES)")]
+
+
+def commission_response(request, staff):
+    d0, d1, start, end = parse_period(request.query_params)
+    data = commissions.statement(staff, start, end)
+    if request.query_params.get("export") == "csv":
+        lines = [{"date": e["earned_at"], "type": f"Order completed ({e['rate_percent']}%)", "reference": e["number"],
+                  "base": e["base_amount"], "earned": e["amount"]} for e in data["earnings"]]
+        lines += [{"date": p["paid_at"], "type": f"Payout ({p['method']})", "reference": p["reference"], "paid": p["amount"]}
+                  for p in data["payouts"]]
+        lines.sort(key=lambda r: r["date"])
+        lines.insert(0, {"type": "Opening balance", "earned": data["opening_balance"]})
+        lines.append({"type": "Closing balance", "earned": data["closing_balance"]})
+        return csv_response(f"axe-commission-{staff.id}-{d0}-to-{d1}.csv", COMMISSION_COLUMNS, lines)
+    return Response({"from": d0, "to": d1, **data})
+
+
+class AdminCommissionBalancesView(APIView):
+    """Every team member: commission earned, paid and owed now."""
+
+    permission_classes = [IsAdmin]
+
+    def get(self, request):
+        totals = commissions.balances()
+        team = User.objects.filter(pk__in=totals) | User.objects.filter(role=User.Role.ADMIN, is_active=True)
+        empty = {"orders": 0, "earned": services.ZERO, "paid": services.ZERO, "balance": services.ZERO}
+        rows = sorted(
+            ({"staff_id": u.id, "name": u.full_name or u.email, "email": u.email, "is_active": u.is_active,
+              **totals.get(u.id, empty)} for u in team.distinct()),
+            key=lambda r: (r["balance"], r["earned"]), reverse=True,
+        )
+        if request.query_params.get("export") == "csv":
+            return csv_response("axe-staff-commission.csv", [("name", "Team member"), ("orders", "Orders"),
+                                                              ("earned", "Earned (KES)"), ("paid", "Paid (KES)"),
+                                                              ("balance", "Owed (KES)")], rows)
+        from apps.core.models import MarketplaceSettings
+
+        return Response({"staff": rows, "total_owed": sum((r["balance"] for r in rows), services.ZERO),
+                         "rate_percent": MarketplaceSettings.load().staff_commission_percent})
+
+
+class AdminCommissionStatementView(APIView):
+    permission_classes = [IsAdmin]
+
+    def _staff(self, pk):
+        return get_object_or_404(User.objects.filter(role=User.Role.ADMIN) | User.objects.filter(commissions__isnull=False),
+                                 pk=pk)
+
+    def get(self, request, pk):
+        return commission_response(request, self._staff(pk))
+
+    def post(self, request, pk):
+        """Record a commission payout to this team member."""
+        staff = self._staff(pk)
+        s = PayoutInSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        payout = StaffCommissionPayout.objects.create(
+            staff=staff, recorded_by=request.user, paid_at=s.validated_data.pop("paid_at", None) or timezone.now(),
+            **s.validated_data)
+        audit(request, "commission.paid", staff, amount=str(payout.amount), reference=payout.reference)
+        from apps.notifications.service import notify
+
+        notify(staff, "commission_payout", f"Commission payout of KES {payout.amount:,.0f} sent",
+               payout.reference and f"Reference {payout.reference}", "/admin/commission")
+        return commission_response(request, staff)
+
+
+class MyCommissionView(APIView):
+    """A team member's own commission. Orders staff included."""
+
+    permission_classes = [IsAdmin]
+    orders_staff = True
+
+    def get(self, request):
+        return commission_response(request, request.user)

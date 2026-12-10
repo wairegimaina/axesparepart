@@ -20,6 +20,7 @@ interface SalesReport {
   delivery_fees: Money
   supplier_cost: Money
   parts_margin: Money
+  staff_commission: Money
   margin_percent: number | null
   average_order: Money | null
   by_payment_method: { method: string; orders: number; revenue: Money }[]
@@ -93,6 +94,9 @@ function Sales({ query }: { query: string }) {
             {[['Parts sales', r.parts_sales], ['Delivery fees', r.delivery_fees], ['Revenue', r.revenue], ['Paid to suppliers', r.supplier_cost], ['Parts margin', r.parts_margin]].map(([l, v], i) => (
               <div key={l} className={`flex justify-between ${i === 2 || i === 4 ? 'border-t pt-1.5 font-semibold' : ''}`}><dt className={i === 2 || i === 4 ? '' : 'text-muted-foreground'}>{l}</dt><dd className="tabular-nums">{money(v)}</dd></div>
             ))}
+            {Number(r.staff_commission) > 0 && (
+              <div className="flex justify-between"><dt className="text-muted-foreground">Team commission</dt><dd className="tabular-nums">−{money(r.staff_commission)}</dd></div>
+            )}
           </dl>
           {r.by_payment_method.length > 0 && (
             <>

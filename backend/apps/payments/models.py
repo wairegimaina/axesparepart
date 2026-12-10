@@ -76,3 +76,49 @@ class SupplierPayout(models.Model):
 
     def __str__(self):
         return f"Payout {self.amount} to {self.supplier}"
+
+
+class StaffCommission(models.Model):
+    """What a marketplace team member earned for handling an order through to completion.
+
+    Created once, when the order completes. Refunds after completion reduce it through `reversed_amount`.
+    """
+
+    order = models.OneToOneField("orders.Order", on_delete=models.PROTECT, related_name="staff_commission")
+    staff = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="commissions")
+    base_amount = models.DecimalField(max_digits=12, decimal_places=2, help_text="Parts subtotal the rate applies to.")
+    rate_percent = models.DecimalField(max_digits=5, decimal_places=2, help_text="Rate when the order completed.")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    reversed_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0,
+                                          help_text="Taken back because of refunds after completion.")
+    earned_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["-earned_at"]
+
+    @property
+    def net_amount(self):
+        return self.amount - self.reversed_amount
+
+    def __str__(self):
+        return f"Commission {self.amount} to {self.staff} for {self.order}"
+
+
+class StaffCommissionPayout(models.Model):
+    """Commission paid out to a marketplace team member."""
+
+    staff = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="commission_payouts")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    method = models.CharField(max_length=20, choices=SupplierPayout.Method.choices,
+                              default=SupplierPayout.Method.BANK_TRANSFER)
+    reference = models.CharField(max_length=80, blank=True)
+    note = models.CharField(max_length=255, blank=True)
+    paid_at = models.DateTimeField()
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-paid_at"]
+
+    def __str__(self):
+        return f"Commission payout {self.amount} to {self.staff}"

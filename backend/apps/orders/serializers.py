@@ -322,6 +322,8 @@ class AdminOrderSerializer(AdminOrderListSerializer):
     refund_due = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     supplier_cost = serializers.SerializerMethodField()
     suggested_delivery_fee = serializers.SerializerMethodField()
+    handled_by = serializers.SerializerMethodField()
+    commission = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -331,7 +333,22 @@ class AdminOrderSerializer(AdminOrderListSerializer):
             "admin_notes", "subtotal", "delivery_fee", "amount_paid", "balance_due", "supplier_cost", "verified_at",
             "courier", "tracking_number", "dispatched_at", "delivered_at", "completed_at", "cancelled_at",
             "cancel_reason", "supplier_orders", "events", "payments", "refunds", "amount_refunded", "refund_due",
+            "handled_by", "commission",
         ]
+
+    def get_handled_by(self, obj):
+        u = obj.handled_by
+        return u and {"id": u.id, "name": u.full_name or u.email}
+
+    def get_commission(self, obj):
+        """Full admins see every order's commission; orders staff only their own."""
+        c = getattr(obj, "staff_commission", None)
+        user = getattr(self.context.get("request"), "user", None)
+        if c is None or user is None or (user.is_orders_staff and c.staff_id != user.id):
+            return None
+        return {"staff_id": c.staff_id, "rate_percent": c.rate_percent, "base_amount": c.base_amount,
+                "amount": c.amount, "reversed_amount": c.reversed_amount, "net_amount": c.net_amount,
+                "earned_at": c.earned_at}
 
     def get_suggested_delivery_fee(self, obj):
         """The county's standard fee, to start the conversation on the confirmation call."""
@@ -352,6 +369,10 @@ class AdminOrderUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = ["recipient_name", "phone", "county", "town", "street_address", "delivery_notes", "admin_notes"]
+
+
+class HandlerSerializer(serializers.Serializer):
+    staff = serializers.IntegerField(min_value=1)
 
 
 class VerifySerializer(serializers.Serializer):
