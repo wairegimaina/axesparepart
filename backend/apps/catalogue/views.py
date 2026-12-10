@@ -236,7 +236,7 @@ class AdminProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
             raise ValidationError(f"Up to {settings.MAX_PRODUCT_IMAGES} images per product.")
         stored = storage.upload_image(upload, f"products/{product.id}", remove_background=wants_cutout(request))
         img = ProductImage.objects.create(
-            product=product, url=stored.url, public_id=stored.public_id, position=existing
+            product=product, url=stored.url, public_id=stored.public_id, position=ProductImage.next_position(product.id, None)
         )
         return Response(ImageSerializer(img).data, status=status.HTTP_201_CREATED)
 
@@ -247,4 +247,12 @@ class AdminProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
             raise Http404
         storage.delete_file(img.public_id)
         img.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["post"], url_path=r"images/(?P<image_id>\d+)/cover")
+    def cover_image(self, request, pk=None, image_id=None):
+        img = ProductImage.objects.filter(product_id=pk, listing__isnull=True, pk=image_id).first()
+        if img is None:
+            raise Http404
+        img.make_cover()
         return Response(status=status.HTTP_204_NO_CONTENT)

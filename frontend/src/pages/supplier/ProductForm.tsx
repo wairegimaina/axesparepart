@@ -1,23 +1,23 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArrowLeft, Search, Send, Tag, Trash2, X } from 'lucide-react'
+import { Archive, ArrowLeft, Search, Send, Tag, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
-  ErrorNote, Field, FileButton, Loading, NativeSelect, PageHeader, StatusBadge, useBusy,
+  ErrorNote, Field, Loading, NativeSelect, PageHeader, StatusBadge, useBusy,
 } from '@/components/common'
 import {
   emptyProduct, ProductDetailsFields, productPayload, type ProductDraft,
 } from '@/components/ProductDetailsFields'
 import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useMe } from '@/hooks/useAuth'
 import { ApiError, del, get, patch, post } from '@/lib/api'
 import { date, dateTime, money } from '@/lib/format'
-import { IMAGE_ACCEPT, MAX_IMAGE_MB, MAX_PRODUCT_IMAGES, uploadImages } from '@/lib/imageUpload'
+import { MAX_PRODUCT_IMAGES } from '@/lib/imageUpload'
+import { PhotoManager } from '@/components/PhotoManager'
 import type { CatalogueMatch, Condition, Listing, ListingEvent, Availability } from '@/lib/types'
 import { canEditProducts } from './SupplierLayout'
 
@@ -146,50 +146,25 @@ function CatalogueSearch({ onPick }: { onPick: (m: CatalogueMatch) => void }) {
 }
 
 function ImagesManager({ listing, editable, onChange }: { listing: Listing; editable: boolean; onChange: () => void }) {
-  const [busy, run] = useBusy()
-  const [cutout, setCutout] = useState(true)
   const catalogue = listing.product.images
   const own = listing.images
+  const photos = [
+    ...catalogue.map((i) => ({ ...i, editable: editable && listing.can_edit_product })),
+    ...own.map((i) => ({ ...i, editable })),
+  ]
+  const count = listing.can_edit_product ? catalogue.length : own.length
   return (
     <div className="grid gap-3">
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-        {[...catalogue.map((i) => ({ ...i, mine: listing.can_edit_product })), ...own.map((i) => ({ ...i, mine: true }))].map((img) => (
-          <div key={img.id} className="group relative aspect-square overflow-hidden rounded-lg border bg-muted">
-            <img src={img.url} alt="" className="h-full w-full object-contain p-1" />
-            {editable && img.mine && (
-              <button
-                type="button"
-                aria-label="Remove image"
-                className="absolute top-1 right-1 hidden rounded-md bg-background/90 p-1 group-hover:block"
-                onClick={() => run(async () => { await del(`/supplier/listings/${listing.id}/images/${img.id}/`); onChange() })}
-              >
-                <X className="size-3.5" />
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-      {!catalogue.length && !own.length && <p className="text-sm text-muted-foreground">No photos yet. Clear photos get approved faster.</p>}
-      {editable && (
-        <div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <FileButton
-            accept={IMAGE_ACCEPT}
-            multiple
-            label="Add photos"
-            icon="image"
-            busy={busy}
-            onFiles={(files) => run(async () => {
-              const count = listing.can_edit_product ? catalogue.length : own.length
-              if (await uploadImages(`/supplier/listings/${listing.id}/images/`, files, MAX_PRODUCT_IMAGES - count, { removeBackground: cutout })) onChange()
-            })}
-          />
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={cutout} onCheckedChange={(v) => setCutout(!!v)} /> Remove backgrounds</label>
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">Select several at once. JPG, PNG or WebP, up to {MAX_IMAGE_MB} MB each, {MAX_PRODUCT_IMAGES} photos max. Backgrounds are removed so the part stands out; if a photo can't be cut out cleanly it's kept as it is. Untick to keep the original background.</p>
-          {!listing.can_edit_product && <p className="mt-2 text-xs text-muted-foreground">Catalogue photos are shared. Photos you add show with your offer.</p>}
-        </div>
-      )}
+      {!photos.length && !editable && <p className="text-sm text-muted-foreground">No photos yet.</p>}
+      {!photos.length && editable && <p className="text-sm text-muted-foreground">No photos yet. Clear photos get approved faster.</p>}
+      <PhotoManager
+        photos={photos}
+        basePath={`/supplier/listings/${listing.id}/images/`}
+        canUpload={editable}
+        remaining={MAX_PRODUCT_IMAGES - count}
+        onChange={onChange}
+        note={listing.can_edit_product ? undefined : 'Catalogue photos are shared and managed by the marketplace. Photos you add show with your offer.'}
+      />
     </div>
   )
 }

@@ -59,7 +59,7 @@ class SupplierListingViewSet(viewsets.ModelViewSet):
     permission_classes = [SupplierRolePermission]
     member_roles = {a: STOCK_EDITORS for a in (
         "create", "update", "partial_update", "destroy", "submit", "archive", "adjust_stock",
-        "upload_image", "delete_image", "deal",
+        "upload_image", "delete_image", "cover_image", "deal",
     )}
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     http_method_names = ["get", "post", "patch", "delete"]
@@ -173,7 +173,8 @@ class SupplierListingViewSet(viewsets.ModelViewSet):
         stored = storage.upload_image(upload, f"products/{listing.product_id}", remove_background=wants_cutout(request))
         img = ProductImage.objects.create(
             product=listing.product, listing=None if to_catalogue else listing, url=stored.url,
-            public_id=stored.public_id, position=existing.count(),
+            public_id=stored.public_id,
+            position=ProductImage.next_position(listing.product_id, None if to_catalogue else listing.id),
         )
         return Response(ImageSerializer(img).data, status=status.HTTP_201_CREATED)
 
@@ -189,6 +190,19 @@ class SupplierListingViewSet(viewsets.ModelViewSet):
             raise ValidationError("Catalogue images are managed by the marketplace admin.")
         storage.delete_file(img.public_id)
         img.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["post"], url_path=r"images/(?P<image_id>\d+)/cover")
+    def cover_image(self, request, pk=None, image_id=None):
+        listing = self.get_object()
+        img = ProductImage.objects.filter(pk=image_id).filter(
+            Q(listing=listing) | Q(listing__isnull=True, product=listing.product)
+        ).first()
+        if img is None:
+            raise Http404
+        if img.listing_id is None and not services.can_edit_product(listing.product, listing.supplier):
+            raise ValidationError("Catalogue images are managed by the marketplace admin.")
+        img.make_cover()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

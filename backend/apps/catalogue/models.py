@@ -133,3 +133,17 @@ class ProductImage(models.Model):
 
     class Meta:
         ordering = ["position", "id"]
+
+    @staticmethod
+    def next_position(product_id, listing_id):
+        top = ProductImage.objects.filter(product_id=product_id, listing_id=listing_id).aggregate(m=models.Max("position"))["m"]
+        return 0 if top is None else top + 1
+
+    def make_cover(self):
+        """Move this photo to the front of its group (catalogue photos, or one listing's own photos)."""
+        group = list(ProductImage.objects.filter(product_id=self.product_id, listing_id=self.listing_id)
+                     .exclude(pk=self.pk).order_by("position", "id"))
+        ordered = [self, *group]
+        for i, img in enumerate(ordered):
+            img.position = i
+        ProductImage.objects.bulk_update(ordered, ["position"])

@@ -1,18 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, Wrench, X } from 'lucide-react'
+import { Plus, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
-import { EmptyState, Field, FileButton, Loading, NativeSelect, PageHeader, Pager, StatusBadge, useBusy } from '@/components/common'
+import { EmptyState, Field, Loading, NativeSelect, PageHeader, Pager, StatusBadge, useBusy } from '@/components/common'
 import { ProductDetailsFields, productPayload, type ProductDraft } from '@/components/ProductDetailsFields'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ApiError, del, get, patch, post, qs } from '@/lib/api'
-import { IMAGE_ACCEPT, MAX_PRODUCT_IMAGES, uploadImages } from '@/lib/imageUpload'
+import { ApiError, get, patch, post, qs } from '@/lib/api'
+import { MAX_PRODUCT_IMAGES } from '@/lib/imageUpload'
+import { PhotoManager } from '@/components/PhotoManager'
 import type { Brand, BusinessCategory, Category, Image, Paginated, Ref, Spec } from '@/lib/types'
 
 interface AdminProduct {
@@ -39,7 +39,6 @@ function ProductEditor({ id, onClose }: { id: number; onClose: () => void }) {
   const [status, setStatus] = useState<AdminProduct['status']>('active')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, run] = useBusy()
-  const [cutout, setCutout] = useState(true)
   useEffect(() => {
     if (q.data) {
       const p = q.data
@@ -71,22 +70,13 @@ function ProductEditor({ id, onClose }: { id: number; onClose: () => void }) {
             </Field>
             <div>
               <p className="mb-2 text-sm font-medium">Catalogue photos</p>
-              <div className="flex flex-wrap gap-2">
-                {q.data.images.map((img) => (
-                  <div key={img.id} className="group relative size-20 overflow-hidden rounded-lg border bg-muted">
-                    <img src={img.url} alt="" className="h-full w-full object-contain p-1" />
-                    <button type="button" aria-label="Remove" className="absolute top-1 right-1 hidden rounded bg-background/90 p-0.5 group-hover:block"
-                      onClick={() => run(async () => { await del(`/admin/products/${id}/images/${img.id}/`); refresh() })}>
-                      <X className="size-3.5" />
-                    </button>
-                  </div>
-                ))}
-                <FileButton accept={IMAGE_ACCEPT} multiple label="Add photos" icon="image" busy={busy}
-                  onFiles={(files) => run(async () => {
-                    if (await uploadImages(`/admin/products/${id}/images/`, files, MAX_PRODUCT_IMAGES - q.data!.images.length, { removeBackground: cutout })) refresh()
-                  })} />
-              </div>
-              <div className="mt-2"><label className="flex items-center gap-2 text-sm"><Checkbox checked={cutout} onCheckedChange={(v) => setCutout(!!v)} /> Remove backgrounds</label></div>
+              <PhotoManager
+                photos={q.data.images.map((i) => ({ ...i, editable: true }))}
+                basePath={`/admin/products/${id}/images/`}
+                canUpload
+                remaining={MAX_PRODUCT_IMAGES - q.data.images.length}
+                onChange={refresh}
+              />
             </div>
           </div>
         )}
