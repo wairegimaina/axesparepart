@@ -6,7 +6,7 @@ Never includes costs or profit: the customer sees these.
 
 from django.utils import timezone
 
-from .models import ShopQuotation, ShopReceipt, ShopSale, ShopSettings
+from .models import ShopPurchaseOrder, ShopQuotation, ShopReceipt, ShopSale, ShopSettings
 
 
 def _shop() -> dict:
@@ -105,4 +105,19 @@ def receipt_doc(r: ShopReceipt) -> dict:
         "account_balance": balance, "note": r.note,
         "served_by": r.received_by.full_name if r.received_by_id else "", "shop": _shop(),
         "printed_at": timezone.now(),
+    }
+
+
+def order_doc(o: ShopPurchaseOrder) -> dict:
+    sup = o.supplier
+    return {
+        "kind": "order", "title": "Purchase order", "number": o.number, "token": o.token, "date": o.created_at,
+        "status": o.status, "status_display": o.get_status_display(),
+        "customer": {"name": sup.name, "contact": sup.contact_person, "phone": sup.phone, "email": sup.email,
+                     "address": sup.address, "kra_pin": sup.kra_pin},
+        "lines": [{"description": ln.description, "part_number": ln.part_number, "quantity": ln.quantity,
+                   "unit_price": str(ln.unit_cost), "line_total": str(ln.line_total)} for ln in o.lines.all()],
+        "subtotal": str(o.total), "discount": "0", "total": str(o.total), "vat_rate": "0", "vat_amount": "0.00",
+        "expected_on": o.expected_on, "notes": o.notes,
+        "served_by": o.created_by.full_name if o.created_by_id else "", "shop": _shop(),
     }

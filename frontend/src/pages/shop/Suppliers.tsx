@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Ban, Plus, Truck, Wallet } from 'lucide-react'
+import { ArrowLeft, Ban, ClipboardList, Plus, Truck, Wallet } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -141,7 +141,7 @@ interface Statement {
   supplier: ShopSupplier
   opening: string
   closing: string
-  entries: { date: string; kind: 'delivery' | 'payment'; number: string; id: number; description: string; debit: string; credit: string; balance: string }[]
+  entries: { date: string; kind: 'delivery' | 'payment' | 'return' | 'refund'; number: string; id: number; description: string; debit: string; credit: string; balance: string }[]
 }
 
 export function SupplierDetail() {
@@ -162,6 +162,7 @@ export function SupplierDetail() {
       <PageHeader title={s.name} description={[s.contact_person, s.phone].filter(Boolean).join(' · ')}
         actions={<>
           {owe > 0 && <Button onClick={() => setPaying(true)}><Wallet /> Pay supplier</Button>}
+          <Button variant="outline" render={<Link to={`/shop/orders/new?supplier=${s.id}`} />}><ClipboardList /> Order parts</Button>
           <Button variant="outline" render={<Link to={`/shop/purchases/new?supplier=${s.id}`} />}><Truck /> Receive stock</Button>
           <Button variant="ghost" render={<Link to={`/shop/purchases?supplier=${s.id}`} />}>Deliveries</Button>
         </>} />
@@ -182,10 +183,10 @@ export function SupplierDetail() {
                 <TableBody>
                   {from && <TableRow><TableCell colSpan={4} className="text-muted-foreground">Brought forward</TableCell><TableCell className="text-right tabular-nums">{money(st.data.opening)}</TableCell><TableCell /></TableRow>}
                   {st.data.entries.map((e) => (
-                    <TableRow key={`${e.kind}${e.id}`}>
+                    <TableRow key={`${e.kind}${e.number}${e.id}`}>
                       <TableCell className="text-sm">{date(e.date)}</TableCell>
                       <TableCell className="min-w-40 whitespace-normal">
-                        {e.kind === 'delivery'
+                        {e.kind !== 'payment'
                           ? <Link to={`/shop/purchases/${e.id}`} className="font-mono text-sm text-primary hover:underline">{e.number}</Link>
                           : <span className="font-mono text-sm">{e.number}</span>}
                         <span className="block text-xs text-muted-foreground">{e.description}</span>

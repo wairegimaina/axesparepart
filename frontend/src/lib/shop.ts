@@ -142,7 +142,8 @@ export interface DocLine { description: string; part_number: string; quantity: n
 
 /** One shape for invoices, quotations and receipts (on screen, printed, and the WhatsApp link). */
 export interface ShopDoc {
-  kind: 'invoice' | 'quotation' | 'receipt'
+  kind: 'invoice' | 'quotation' | 'receipt' | 'order'
+  expected_on?: string | null
   title: string
   number: string
   token: string
@@ -325,13 +326,40 @@ export interface PurchaseRow {
 
 export interface PurchaseDetail extends PurchaseRow {
   notes: string
-  lines: { id: number; item_id: number; code: string; name: string; brand: string; part_number: string; location: string; scan_code: string; quantity: number; unit_cost: string; line_total: string; selling_price: string; in_stock: number }[]
+  lines: { id: number; item_id: number; code: string; name: string; brand: string; part_number: string; location: string; scan_code: string; quantity: number; unit_cost: string; line_total: string; selling_price: string; in_stock: number; returned_quantity: number }[]
   payments: { id: number; number: string; amount: string; method: string; reference: string; paid_at: string; voided: boolean }[]
+  returned_total: string
+  returns: { id: number; number: string; returned_at: string; value: string; refund_amount: string; refund_method: string; refund_reference: string; reason: string; returned_by_name: string; lines: { name: string; quantity: number; value: string }[] }[]
+  order_id: number | null
+  order_number: string | null
   received_by_name: string
   created_at: string
   cancelled_at: string | null
   cancelled_by_name: string
   cancel_reason: string
+}
+
+export interface OrderRow {
+  id: number
+  number: string
+  supplier_id: number
+  supplier_name: string
+  status: 'open' | 'received' | 'cancelled'
+  status_display: string
+  part_received: boolean
+  expected_on: string | null
+  total: string
+  created_at: string
+}
+
+export interface OrderDetail extends OrderRow {
+  notes: string
+  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; unit_cost: string; line_total: string; received: number; barcode: string; selling_price: string | null }[]
+  deliveries: { id: number; number: string; received_on: string; total: string; status: string }[]
+  document: ShopDoc
+  created_by_name: string
+  supplier_phone: string
+  token: string
 }
 
 export interface SupplierPaymentRow {

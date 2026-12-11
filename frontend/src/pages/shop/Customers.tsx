@@ -11,11 +11,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { ApiError, get, patch, qs } from '@/lib/api'
-import { date, money, moneyCents } from '@/lib/format'
+import { ApiError, get, patch, post, qs } from '@/lib/api'
+import { date, money } from '@/lib/format'
 import { printHtml } from '@/lib/print'
+import { StatementPaper, type StatementData } from '@/components/shop/StatementPaper'
 import type { Paginated } from '@/lib/types'
-import { useShopSettings, whatsappLink, type ShopCustomer, type ShopSettings } from '@/lib/shop'
+import { useShopSettings, whatsappLink, type ShopCustomer } from '@/lib/shop'
 import { cn } from '@/lib/utils'
 
 interface Debtors {
@@ -93,39 +94,24 @@ function DebtorsTable({ d }: { d: Debtors }) {
   )
 }
 
-interface Statement {
+interface Statement extends StatementData {
   customer: ShopCustomer
-  opening: string
-  closing: string
-  entries: { date: string; kind: 'sale' | 'payment'; number: string; id: number; description: string; debit: string; credit: string; balance: string }[]
 }
 
-function StatementPaper({ st, shop, from, printedOn }: { st: Statement; shop: ShopSettings; from: string; printedOn: string }) {
-  return (
-    <div className="bg-white text-[13px] text-black">
-      <div className="flex justify-between border-b-2 border-black pb-3">
-        <div><p className="text-xl font-bold">{shop.name}</p><p>{shop.address}</p><p>{shop.phone}</p></div>
-        <div className="text-right"><p className="text-2xl font-semibold uppercase">Statement</p><p>{date(printedOn)}</p>{from && <p>From {date(from)}</p>}</div>
-      </div>
-      <p className="mt-3 font-semibold">{st.customer.display_name}</p>
-      <p>{st.customer.phone}</p>
-      <table className="mt-4 w-full border-collapse">
-        <thead><tr className="border-b border-black text-left"><th className="py-1">Date</th><th className="py-1">Ref</th><th className="py-1">Details</th><th className="py-1 text-right">Charged</th><th className="py-1 text-right">Paid</th><th className="py-1 text-right">Balance</th></tr></thead>
-        <tbody>
-          {from && <tr className="border-b border-neutral-300"><td className="py-1" colSpan={5}>Balance brought forward</td><td className="py-1 text-right">{moneyCents(st.opening)}</td></tr>}
-          {st.entries.map((e) => (
-            <tr key={`${e.kind}${e.id}`} className="border-b border-neutral-300">
-              <td className="py-1">{date(e.date)}</td><td className="py-1 font-mono">{e.number}</td><td className="py-1">{e.description}</td>
-              <td className="py-1 text-right">{Number(e.debit) ? moneyCents(e.debit) : ''}</td><td className="py-1 text-right">{Number(e.credit) ? moneyCents(e.credit) : ''}</td>
-              <td className="py-1 text-right">{moneyCents(e.balance)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="mt-4 text-right text-lg">Balance owing: <b>{moneyCents(st.closing)}</b></p>
-      {shop.payment_details && <p className="mt-4 whitespace-pre-line rounded border border-neutral-400 p-3">{shop.payment_details}</p>}
-    </div>
-  )
+/** WhatsApp the customer a link to their statement. The window opens first so the phone doesn't block it. */
+async function sendStatement(c: ShopCustomer, owes: number, shopName: string, howToPay: string) {
+  const w = window.open('', '_blank')
+  try {
+    const { token } = await post<{ token: string }>(`/shop/customers/${c.id}/share/`)
+    const link = `${window.location.origin}/s/${token}`
+    const text = owes > 0
+      ? `Hello ${c.name}, this is ${shopName}. Your account balance is ${money(owes)}. Your statement: ${link}${howToPay ? `\n${howToPay}` : ''}\nThank you.`
+      : `Hello ${c.name}, this is ${shopName}. Here is your account statement: ${link}\nThank you.`
+    if (w) w.location.href = whatsappLink(c.phone, text)
+  } catch (e) {
+    w?.close()
+    toast.error((e as Error).message)
+  }
 }
 
 export function CustomerDetail() {
@@ -140,7 +126,6 @@ export function CustomerDetail() {
   const c = st.data.customer
   const owes = Number(c.balance)
   const refresh = () => qc.invalidateQueries({ queryKey: ['shop'] })
-  const reminder = `Hello ${c.name}, this is ${shop.data?.name ?? 'the shop'}. Your account balance is ${money(c.balance)}.${shop.data?.payment_details ? `\n${shop.data.payment_details}` : ''}\nThank you.`
   return (
     <>
       <Link to="/shop/customers" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Customers</Link>
@@ -159,8 +144,8 @@ export function CustomerDetail() {
             <h2 className="font-semibold">Statement</h2>
             <div className="flex flex-wrap items-center gap-2">
               <Input type="date" className="w-40" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Statement from" />
-              <Button variant="outline" size="sm" disabled={!shop.data} onClick={() => printHtml(renderToStaticMarkup(<StatementPaper st={st.data!} shop={shop.data!} from={from} printedOn={new Date().toISOString()} />), '@media print { @page { size: A4; margin: 14mm; } }')}><Printer /> Print</Button>
-              {c.phone && owes > 0 && <Button size="sm" className="bg-[#25D366] text-white hover:bg-[#1fb457]" render={<a href={whatsappLink(c.phone, reminder)} target="_blank" rel="noreferrer" />}><MessageCircle /> Remind</Button>}
+              <Button variant="outline" size="sm" disabled={!shop.data} onClick={() => printHtml(renderToStaticMarkup(<StatementPaper st={st.data!} shop={shop.data!} name={c.display_name} phone={c.phone} from={from} printedOn={new Date().toISOString()} />), '@media print { @page { size: A4; margin: 14mm; } }')}><Printer /> Print</Button>
+              {c.phone && <Button size="sm" className="bg-[#25D366] text-white hover:bg-[#1fb457]" onClick={() => sendStatement(c, owes, shop.data?.name ?? 'the shop', shop.data?.payment_details ?? '')}><MessageCircle /> {owes > 0 ? 'Send statement' : 'WhatsApp statement'}</Button>}
             </div>
           </div>
           {st.data.entries.length ? (
@@ -170,9 +155,9 @@ export function CustomerDetail() {
                 <TableBody>
                   {from && <TableRow><TableCell colSpan={4} className="text-muted-foreground">Brought forward</TableCell><TableCell className="text-right tabular-nums">{money(st.data.opening)}</TableCell></TableRow>}
                   {st.data.entries.map((e) => (
-                    <TableRow key={`${e.kind}${e.id}`}>
+                    <TableRow key={`${e.kind}${e.number}${e.id}`}>
                       <TableCell className="text-sm">{date(e.date)}</TableCell>
-                      <TableCell className="min-w-40 whitespace-normal"><Link to={e.kind === 'sale' ? `/shop/invoices/${e.id}` : `/shop/receipts/${e.id}`} className="font-mono text-sm text-primary hover:underline">{e.number}</Link><span className="block text-xs text-muted-foreground">{e.description}</span></TableCell>
+                      <TableCell className="min-w-40 whitespace-normal"><Link to={e.kind === 'payment' ? `/shop/receipts/${e.id}` : `/shop/invoices/${e.id}`} className="font-mono text-sm text-primary hover:underline">{e.number}</Link><span className="block text-xs text-muted-foreground">{e.description}</span></TableCell>
                       <TableCell className="text-right tabular-nums">{Number(e.debit) ? money(e.debit) : ''}</TableCell>
                       <TableCell className="text-right tabular-nums text-emerald-700">{Number(e.credit) ? money(e.credit) : ''}</TableCell>
                       <TableCell className="text-right font-medium tabular-nums">{money(e.balance)}</TableCell>

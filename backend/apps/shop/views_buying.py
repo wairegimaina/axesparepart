@@ -15,7 +15,8 @@ from apps.core.audit import audit
 from .permissions import HideProfitFromStaff, IsShop  # noqa: F401
 
 from . import buying
-from .models import ShopItem, ShopPurchase, ShopSupplier, ShopSupplierPayment
+from . import documents
+from .models import ShopItem, ShopPurchase, ShopPurchaseOrder, ShopSupplier, ShopSupplierPayment, ShopSupplierReturn
 from .views_sales import MONEY, ZERO
 
 fmt = lambda v: f"{v:.2f}"  # noqa: E731
@@ -116,12 +117,20 @@ class ShopSupplierViewSet(viewsets.ModelViewSet):
             rows.append({"date": datetime.combine(p.received_on, time.min, tz), "kind": "delivery", "number": p.number, "id": p.id,
                          "description": "Delivery" + (f", their invoice {p.supplier_ref}" if p.supplier_ref else "")
                          + (f" (due {p.due_date:%d %b %Y})" if p.due_date else ""),
-                         "debit": p.total, "credit": ZERO})
+                         "debit": p.total + p.returned_total, "credit": ZERO})
+        for rt in s.returns.filter(purchase__status=ShopPurchase.Status.COMPLETED).select_related("purchase"):
+            rows.append({"date": rt.returned_at, "kind": "return", "number": rt.number, "id": rt.purchase_id,
+                         "description": f"Parts sent back from {rt.purchase.number}", "debit": ZERO, "credit": rt.value})
+            if rt.refund_amount:
+                rows.append({"date": rt.returned_at, "kind": "refund", "number": rt.number, "id": rt.purchase_id,
+                             "description": "Credit put on other bills" if rt.refund_method == "credit"
+                             else f"They paid back, {rt.get_refund_method_display()}" + (f" {rt.refund_reference}" if rt.refund_reference else ""),
+                             "debit": rt.refund_amount, "credit": ZERO})
         for pm in s.payments.filter(voided_at__isnull=True):
             rows.append({"date": pm.paid_at, "kind": "payment", "number": pm.number, "id": pm.id,
                          "description": f"Paid, {pm.get_method_display()}" + (f" {pm.reference}" if pm.reference else ""),
                          "debit": ZERO, "credit": pm.amount})
-        rows.sort(key=lambda x: (x["date"], 0 if x["kind"] == "delivery" else 1))
+        rows.sort(key=lambda x: (x["date"], {"delivery": 0, "return": 1, "refund": 2}.get(x["kind"], 3)))
         opening = ZERO
         if start:
             cut = datetime.combine(start, time.min, tz)
@@ -183,6 +192,15 @@ class PurchaseListSerializer(serializers.ModelSerializer):
         return getattr(obj, "n_items", None) or sum(ln.quantity for ln in obj.lines.all())
 
 
+def supplier_return_row(r: ShopSupplierReturn) -> dict:
+    return {
+        "id": r.id, "number": r.number, "returned_at": r.returned_at, "value": str(r.value), "refund_amount": str(r.refund_amount),
+        "refund_method": r.get_refund_method_display() if r.refund_method else "", "refund_reference": r.refund_reference,
+        "reason": r.reason, "returned_by_name": r.returned_by.full_name if r.returned_by_id else "",
+        "lines": [{"name": ln.purchase_line.item.name, "quantity": ln.quantity, "value": str(ln.value)} for ln in r.lines.all()],
+    }
+
+
 class PurchaseDetailSerializer(PurchaseListSerializer):
     lines = serializers.SerializerMethodField()
     payments = serializers.SerializerMethodField()
@@ -191,13 +209,23 @@ class PurchaseDetailSerializer(PurchaseListSerializer):
 
     class Meta(PurchaseListSerializer.Meta):
         fields = PurchaseListSerializer.Meta.fields + ["notes", "lines", "payments", "received_by_name", "created_at",
-                                                       "cancelled_at", "cancelled_by_name", "cancel_reason"]
+                                                       "cancelled_at", "cancelled_by_name", "cancel_reason", "returned_total",
+                                                       "returns", "order_id", "order_number"]
+
+    returns = serializers.SerializerMethodField()
+    order_number = serializers.SerializerMethodField()
+
+    def get_returns(self, obj):
+        return [supplier_return_row(r) for r in obj.returns.select_related("returned_by").prefetch_related("lines__purchase_line__item")]
+
+    def get_order_number(self, obj):
+        return obj.order.number if obj.order_id else None
 
     def get_lines(self, obj):
         return [{"id": ln.id, "item_id": ln.item_id, "code": ln.item.code, "name": ln.item.name, "part_number": ln.item.part_number,
                  "quantity": ln.quantity, "unit_cost": str(ln.unit_cost), "line_total": str(ln.line_total),
                  "selling_price": str(ln.item.selling_price), "in_stock": ln.item.quantity, "brand": ln.item.brand,
-                 "location": ln.item.location, "scan_code": ln.item.scan_code}
+                 "location": ln.item.location, "scan_code": ln.item.scan_code, "returned_quantity": ln.returned_quantity}
                 for ln in obj.lines.select_related("item")]
 
     def get_payments(self, obj):
@@ -254,9 +282,10 @@ class ShopPurchaseViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
         if not d.get("supplier_id"):
             raise ValidationError({"supplier": "Choose the supplier."})
         supplier = get_object_or_404(ShopSupplier, pk=d["supplier_id"])
+        order = get_object_or_404(ShopPurchaseOrder, pk=d["order_id"]) if d.get("order_id") else None
         p = buying.receive_stock(user=request.user, supplier=supplier, lines=buying.parse_in_lines(d.get("lines") or []),
                                  supplier_ref=d.get("supplier_ref", ""), received_on=d.get("received_on") or None,
-                                 notes=d.get("notes", ""), payment=d.get("payment") or None)
+                                 notes=d.get("notes", ""), payment=d.get("payment") or None, order=order)
         audit(request, "shop.stock_received", p, total=str(p.total), supplier=supplier.pk)
         return Response(PurchaseDetailSerializer(p).data, status=status.HTTP_201_CREATED)
 
@@ -268,6 +297,14 @@ class ShopPurchaseViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
                                   reference=d.get("reference", ""), note=d.get("note", ""), purchase=p)
         audit(request, "shop.supplier_paid", pmt, amount=str(pmt.amount), purchase=p.number)
         return Response(PurchaseDetailSerializer(ShopPurchase.objects.get(pk=p.pk)).data)
+
+    @action(detail=True, methods=["post"], url_path="return")
+    def send_back(self, request, pk=None):
+        d = request.data
+        ret = buying.return_to_supplier(purchase=self.get_object(), user=request.user, lines=d.get("lines") or [],
+                                        reason=d.get("reason", ""), refund=d.get("refund") or None)
+        audit(request, "shop.sent_back_to_supplier", ret.purchase, ret=ret.number, value=str(ret.value), refund=str(ret.refund_amount))
+        return Response(PurchaseDetailSerializer(ShopPurchase.objects.get(pk=ret.purchase_id)).data)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -330,3 +367,104 @@ class ShopSupplierPaymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixi
         return Response(SupplierPaymentSerializer(pmt).data)
 
 
+
+
+
+# ---------- purchase orders ----------
+
+class OrderListSerializer(serializers.ModelSerializer):
+    supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    part_received = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ShopPurchaseOrder
+        fields = ["id", "number", "supplier_id", "supplier_name", "status", "status_display", "part_received", "expected_on",
+                  "total", "created_at"]
+
+    def get_part_received(self, obj):
+        return obj.status == ShopPurchaseOrder.Status.OPEN and obj.deliveries.filter(status=ShopPurchase.Status.COMPLETED).exists()
+
+
+class OrderDetailSerializer(OrderListSerializer):
+    lines = serializers.SerializerMethodField()
+    deliveries = serializers.SerializerMethodField()
+    document = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+    supplier_phone = serializers.CharField(source="supplier.phone", read_only=True)
+
+    class Meta(OrderListSerializer.Meta):
+        fields = OrderListSerializer.Meta.fields + ["notes", "lines", "deliveries", "document", "created_by_name", "supplier_phone", "token"]
+
+    def get_lines(self, obj):
+        got = buying.received_per_order_line(obj)
+        return [{"id": ln.id, "item_id": ln.item_id, "description": ln.description, "part_number": ln.part_number,
+                 "quantity": ln.quantity, "unit_cost": str(ln.unit_cost), "line_total": str(ln.line_total),
+                 "received": got.get(ln.id, 0), "barcode": ln.item.barcode if ln.item_id else "",
+                 "selling_price": str(ln.item.selling_price) if ln.item_id else None}
+                for ln in obj.lines.select_related("item")]
+
+    def get_deliveries(self, obj):
+        return [{"id": p.id, "number": p.number, "received_on": p.received_on, "total": str(p.total), "status": p.status}
+                for p in obj.deliveries.all()]
+
+    def get_document(self, obj):
+        return documents.order_doc(obj)
+
+    def get_created_by_name(self, obj):
+        return obj.created_by.full_name if obj.created_by_id else ""
+
+
+class ShopPurchaseOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
+    """
+    Purchase orders. ?search=, ?supplier=, ?status=open|received|cancelled.
+    POST/PATCH {supplier_id, expected_on?, notes?, lines:[{item_id | description, part_number?; quantity, unit_cost?}]}
+    GET reorder/?supplier= : low-stock parts to add.
+    """
+
+    permission_classes = [IsShop]
+    filter_backends = []
+
+    def get_queryset(self):
+        qs = ShopPurchaseOrder.objects.select_related("supplier", "created_by")
+        p = self.request.query_params
+        if self.action == "list":
+            if term := p.get("search", "").strip():
+                qs = qs.filter(Q(number__icontains=term) | Q(supplier__name__icontains=term) | Q(lines__description__icontains=term)).distinct()
+            if p.get("supplier"):
+                qs = qs.filter(supplier_id=p["supplier"])
+            if p.get("status"):
+                qs = qs.filter(status=p["status"])
+        return qs
+
+    def get_serializer_class(self):
+        return OrderListSerializer if self.action == "list" else OrderDetailSerializer
+
+    def _save(self, request, order=None):
+        d = request.data
+        if not d.get("supplier_id"):
+            raise ValidationError({"supplier": "Choose the supplier."})
+        supplier = get_object_or_404(ShopSupplier, pk=d["supplier_id"])
+        return buying.save_order(user=request.user, supplier=supplier, lines=buying.parse_order_lines(d.get("lines") or []),
+                                 expected_on=d.get("expected_on") or None, notes=d.get("notes", ""), order=order)
+
+    def create(self, request, *args, **kwargs):
+        o = self._save(request)
+        audit(request, "shop.order_created", o, total=str(o.total))
+        return Response(OrderDetailSerializer(o).data, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, pk=None):
+        o = self._save(request, self.get_object())
+        audit(request, "shop.order_changed", o, total=str(o.total))
+        return Response(OrderDetailSerializer(o).data)
+
+    @action(detail=True, methods=["post"])
+    def close(self, request, pk=None):
+        o = buying.close_order(self.get_object())
+        audit(request, "shop.order_closed", o)
+        return Response(OrderDetailSerializer(o).data)
+
+    @action(detail=False, methods=["get"])
+    def reorder(self, request):
+        sup = request.query_params.get("supplier")
+        return Response(buying.reorder_suggestions(ShopSupplier.objects.filter(pk=sup).first() if sup else None))

@@ -14,6 +14,9 @@ function navFor(owner: boolean, sections: ReturnType<typeof sectionsFor>): NavIt
         { label: 'Low stock', to: '/shop/inventory?filter=low' },
         { label: 'Stock counts', to: '/shop/counts' },
         ...(owner ? [{ label: 'Import / export', to: '/shop/inventory/import' }] : []),
+      ] : s.to === '/shop/purchases' ? [
+        { label: 'Deliveries', to: '/shop/purchases' },
+        { label: 'Purchase orders', to: '/shop/orders' },
       ] : s.to === '/shop/invoices' ? [
         { label: 'All sales', to: '/shop/invoices' },
         { label: 'Returns', to: '/shop/returns' },

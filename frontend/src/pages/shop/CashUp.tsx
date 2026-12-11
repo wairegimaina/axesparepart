@@ -47,6 +47,7 @@ function Breakdown({ f }: { f: Pick<DayFigures, 'opening' | 'expected' | 'breakd
       <Row label="In the till at the start" value={f.opening} />
       <Row label="Cash sales and payments" value={b.cash_sales} sign="+" />
       <Row label="Cash handed in by agents" value={b.agent_cash} sign="+" />
+      <Row label="Cash paid back by suppliers" value={b.supplier_refunds ?? 0} sign="+" />
       <Row label="Refunds paid in cash" value={b.refunds} sign="−" />
       <Row label="Expenses paid in cash" value={b.expenses} sign="−" />
       <Row label="Suppliers paid in cash" value={b.suppliers} sign="−" />

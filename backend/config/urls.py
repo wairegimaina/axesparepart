@@ -59,6 +59,7 @@ shop_api.register("customers", shop_sales.ShopCustomerViewSet, basename="shop-cu
 shop_api.register("sales", shop_sales.ShopSaleViewSet, basename="shop-sale")
 shop_api.register("receipts", shop_sales.ShopReceiptViewSet, basename="shop-receipt")
 shop_api.register("returns", shop_sales.ShopReturnViewSet, basename="shop-return")
+shop_api.register("orders", shop_buying.ShopPurchaseOrderViewSet, basename="shop-order")
 shop_api.register("quotations", shop_sales.ShopQuotationViewSet, basename="shop-quotation")
 shop_api.register("suppliers", shop_buying.ShopSupplierViewSet, basename="shop-supplier")
 shop_api.register("purchases", shop_buying.ShopPurchaseViewSet, basename="shop-purchase")
@@ -72,6 +73,7 @@ shop_api.register("cashups", shop_reports.CashUpViewSet, basename="shop-cashup")
 shop_urls = [
     path("settings/", shop.ShopSettingsView.as_view()),
     path("movements/", shop.ShopMovementListView.as_view()),
+    path("public/statement/<str:token>/", shop_sales.PublicStatementView.as_view()),
     path("public/<str:token>/", shop_sales.PublicDocumentView.as_view()),
     path("reports/", shop_reports.ReportView.as_view()),
     path("reports/export/", shop_reports.ReportExportView.as_view()),

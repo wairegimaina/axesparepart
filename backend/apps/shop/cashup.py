@@ -19,7 +19,7 @@ from django.db.models import Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from .models import AgentLoad, AgentPayout, CashUp, ShopExpense, ShopReceipt, ShopReturn, ShopSupplierPayment
+from .models import AgentLoad, AgentPayout, CashUp, ShopExpense, ShopReceipt, ShopReturn, ShopSupplierPayment, ShopSupplierReturn
 from .reports import bounds
 
 ZERO = Decimal("0")
@@ -43,6 +43,7 @@ def figures(day: date) -> dict:
     b = {
         "cash_sales": _sum(counter.filter(method="cash"), "amount"),
         "agent_cash": _sum(AgentLoad.objects.filter(status=AgentLoad.Status.CLOSED, closed_at__range=(t0, t1)), "cash_received"),
+        "supplier_refunds": _sum(ShopSupplierReturn.objects.filter(returned_at__range=(t0, t1), refund_method="cash"), "refund_amount"),
         "refunds": _sum(returns.filter(refund_method="cash"), "refund_amount"),
         "expenses": _sum(ShopExpense.objects.filter(spent_on=day, method="cash"), "amount"),
         "suppliers": _sum(ShopSupplierPayment.objects.filter(voided_at__isnull=True, paid_at__range=(t0, t1), method="cash"), "amount"),
@@ -51,7 +52,7 @@ def figures(day: date) -> dict:
         "mpesa_refunds": _sum(returns.filter(refund_method="mpesa"), "refund_amount"),
         "bank_in": _sum(receipts.filter(method__in=["bank", "cheque"]), "amount"),
     }
-    cash_in = b["cash_sales"] + b["agent_cash"]
+    cash_in = b["cash_sales"] + b["agent_cash"] + b["supplier_refunds"]
     cash_out = b["refunds"] + b["expenses"] + b["suppliers"] + b["commission"]
     opening = opening_for(day)
     return {

@@ -19,7 +19,7 @@ from apps.core.audit import audit
 from .permissions import HideProfitFromStaff, IsShop  # noqa: F401
 
 from . import documents, sales
-from .models import ShopCustomer, ShopQuotation, ShopReceipt, ShopReturn, ShopSale
+from .models import new_token, ShopCustomer, ShopPurchaseOrder, ShopQuotation, ShopReceipt, ShopReturn, ShopSale
 
 ZERO = Decimal("0")
 MONEY = DecimalField(max_digits=14, decimal_places=2)
@@ -76,6 +76,40 @@ def with_balance(qs):
                        - Coalesce(Sum("sales__amount_paid", filter=done), Value(ZERO), output_field=MONEY))
 
 
+def customer_statement(c: ShopCustomer, start=None) -> dict:
+    """Sales (they owe more), payments and returns (they owe less), refunds (more), oldest first, with a running balance."""
+    tz = timezone.get_current_timezone()
+    rows = []
+    for s in c.sales.filter(status=ShopSale.Status.COMPLETED):
+        rows.append({"date": s.sold_at, "kind": "sale", "number": s.number, "id": s.id,
+                     "description": "Sale" + (f" (due {s.due_date:%d %b %Y})" if s.due_date else ""),
+                     "debit": s.total + s.returned_total, "credit": ZERO})
+    for rt in ShopReturn.objects.filter(sale__customer=c, sale__status=ShopSale.Status.COMPLETED).select_related("sale"):
+        rows.append({"date": rt.returned_at, "kind": "return", "number": rt.number, "id": rt.sale_id,
+                     "description": f"Parts returned from {rt.sale.number}", "debit": ZERO, "credit": rt.value})
+        if rt.refund_amount:
+            rows.append({"date": rt.returned_at, "kind": "refund", "number": rt.number, "id": rt.sale_id,
+                         "description": f"Paid back, {rt.get_refund_method_display()}" + (f" {rt.refund_reference}" if rt.refund_reference else ""),
+                         "debit": rt.refund_amount, "credit": ZERO})
+    for r in c.receipts.filter(voided_at__isnull=True):
+        rows.append({"date": r.received_at, "kind": "payment", "number": r.number, "id": r.id,
+                     "description": f"Payment, {r.get_method_display()}" + (f" {r.reference}" if r.reference else ""),
+                     "debit": ZERO, "credit": r.amount})
+    rows.sort(key=lambda x: (x["date"], {"sale": 0, "return": 1, "refund": 2}.get(x["kind"], 3)))
+    opening = ZERO
+    if start:
+        cut = datetime.combine(start, time.min, tz)
+        opening = sum((x["debit"] - x["credit"] for x in rows if x["date"] < cut), ZERO)
+        rows = [x for x in rows if x["date"] >= cut]
+    bal = opening
+    for x in rows:
+        bal += x["debit"] - x["credit"]
+        x["balance"] = bal
+    fmt = lambda v: f"{v:.2f}"  # noqa: E731
+    return {"opening": fmt(opening), "closing": fmt(bal),
+            "entries": [{**x, "debit": fmt(x["debit"]), "credit": fmt(x["credit"]), "balance": fmt(x["balance"])} for x in rows]}
+
+
 class ShopCustomerViewSet(viewsets.ModelViewSet):
     """?search=, ?owing=1, ?status=active|archived|all."""
 
@@ -127,35 +161,18 @@ class ShopCustomerViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["get"])
     def statement(self, request, pk=None):
-        """Sales (they owe more) and payments (they owe less), oldest first, with a running balance."""
         c = self.get_object()
-        p = request.query_params
-        start = parse_date(p.get("from", "") or "")
-        tz = timezone.get_current_timezone()
-        rows = []
-        for s in c.sales.filter(status=ShopSale.Status.COMPLETED):
-            rows.append({"date": s.sold_at, "kind": "sale", "number": s.number, "id": s.id,
-                         "description": "Sale" + (f" (due {s.due_date:%d %b %Y})" if s.due_date else ""),
-                         "debit": s.total, "credit": ZERO})
-        for r in c.receipts.filter(voided_at__isnull=True):
-            rows.append({"date": r.received_at, "kind": "payment", "number": r.number, "id": r.id,
-                         "description": f"Payment, {r.get_method_display()}" + (f" {r.reference}" if r.reference else ""),
-                         "debit": ZERO, "credit": r.amount})
-        rows.sort(key=lambda x: (x["date"], 0 if x["kind"] == "sale" else 1))
-        opening = ZERO
-        if start:
-            cut = datetime.combine(start, time.min, tz)
-            opening = sum((x["debit"] - x["credit"] for x in rows if x["date"] < cut), ZERO)
-            rows = [x for x in rows if x["date"] >= cut]
-        bal = opening
-        for x in rows:
-            bal += x["debit"] - x["credit"]
-            x["balance"] = bal
-        fmt = lambda v: f"{v:.2f}"  # noqa: E731
-        return Response({
-            "customer": ShopCustomerSerializer(c).data, "opening": fmt(opening), "closing": fmt(bal),
-            "entries": [{**x, "debit": fmt(x["debit"]), "credit": fmt(x["credit"]), "balance": fmt(x["balance"])} for x in rows],
-        })
+        return Response({"customer": ShopCustomerSerializer(c).data,
+                         **customer_statement(c, parse_date(request.query_params.get("from", "") or ""))})
+
+    @action(detail=True, methods=["post"])
+    def share(self, request, pk=None):
+        """The link to send the customer their statement (made once, then reused)."""
+        c = self.get_object()
+        if not c.share_token:
+            c.share_token = new_token()
+            c.save(update_fields=["share_token"])
+        return Response({"token": c.share_token})
 
     @action(detail=False, methods=["get"])
     def debtors(self, request):
@@ -514,7 +531,27 @@ class PublicDocumentView(APIView):
             return Response(documents.quotation_doc(q))
         if r := ShopReceipt.objects.filter(token=token).first():
             return Response(documents.receipt_doc(r))
+        if o := ShopPurchaseOrder.objects.filter(token=token).first():
+            return Response(documents.order_doc(o))
         raise Http404
+
+
+class PublicStatementView(APIView):
+    """A customer's statement, opened from the WhatsApp link. No sign-in; the token is the key."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request, token):
+        c = ShopCustomer.objects.filter(share_token=token).first() if len(token) >= 16 else None
+        if c is None:
+            raise Http404
+        st = customer_statement(c, parse_date(request.query_params.get("from", "") or ""))
+        for e in st["entries"]:
+            e.pop("id", None)
+        overdue = sum((s.balance for s in c.sales.filter(status=ShopSale.Status.COMPLETED, due_date__lt=timezone.localdate())), ZERO)
+        return Response({"customer": {"name": str(c), "phone": c.phone}, "shop": documents._shop(),
+                         "overdue": f"{overdue:.2f}", "printed_at": timezone.now(), **st})
 
 
 class ShopReturnViewSet(HideProfitFromStaff, mixins.ListModelMixin, viewsets.GenericViewSet):

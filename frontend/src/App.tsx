@@ -92,8 +92,12 @@ const ShopExpenses = lazy(() => import('@/pages/shop/Expenses'))
 const ShopStaff = lazy(() => import('@/pages/shop/Staff'))
 const ShopReturns = lazy(() => import('@/pages/shop/Returns'))
 const ShopCashUp = lazy(() => import('@/pages/shop/CashUp'))
+const ShopOrderList = lazy(() => import('@/pages/shop/Orders').then((m) => ({ default: m.OrderList })))
+const ShopOrderForm = lazy(() => import('@/pages/shop/Orders').then((m) => ({ default: m.OrderForm })))
+const ShopOrderPage = lazy(() => import('@/pages/shop/Orders').then((m) => ({ default: m.OrderPage })))
 const AgentApp = lazy(() => import('@/pages/agent/AgentApp'))
 const SharedDoc = lazy(() => import('@/pages/public/SharedDoc'))
+const SharedStatement = lazy(() => import('@/pages/public/SharedStatement'))
 
 function Root() {
   return (
@@ -180,6 +184,7 @@ const router = createBrowserRouter([
         ],
       },
       { path: '/d/:token', element: <SharedDoc /> },
+      { path: '/s/:token', element: <SharedStatement /> },
       { path: '/agent/*', element: <AgentApp /> },
       {
         path: '/shop',
@@ -219,6 +224,10 @@ const router = createBrowserRouter([
           { path: 'staff', element: <ShopStaff /> },
           { path: 'returns', element: <ShopReturns /> },
           { path: 'cashup', element: <ShopCashUp /> },
+          { path: 'orders', element: <ShopOrderList /> },
+          { path: 'orders/new', element: <ShopOrderForm /> },
+          { path: 'orders/:id', element: <ShopOrderPage /> },
+          { path: 'orders/:id/edit', element: <ShopOrderForm /> },
           ...SHOP_SECTIONS.filter((s) => s.phase > LIVE_PHASE)
             .map((s) => ({ path: s.to.slice('/shop/'.length), element: <ComingSoon title={s.label} description={s.description} /> })),
           { path: 'notifications', element: <Notifications /> },

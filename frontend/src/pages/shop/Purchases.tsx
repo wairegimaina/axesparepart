@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Ban, Plus, Tag, Trash2, Truck, Wallet } from 'lucide-react'
+import { ArrowLeft, Ban, Plus, Tag, Trash2, Truck, Undo2, Wallet } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -9,13 +9,14 @@ import { PrintLabelsDialog } from '@/components/shop/PrintLabelsDialog'
 import { ScanInput } from '@/components/shop/ScanInput'
 import { FilterTabs, PayBadge, PaymentDialog, ReasonDialog, useListParams } from '@/components/shop/ShopBits'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useScanner } from '@/hooks/useScanner'
 import { ApiError, get, post, qs } from '@/lib/api'
 import { date, dateTime, money } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
-import type { PurchaseDetail as Purchase, PurchaseRow, ShopItem, ShopSupplier } from '@/lib/shop'
+import { PAYMENT_METHODS, type OrderDetail, type PurchaseDetail as Purchase, type PurchaseRow, type ShopItem, type ShopSupplier } from '@/lib/shop'
 import { cn } from '@/lib/utils'
 import { NewSupplierDialog } from './Suppliers'
 import { useShopOwner } from '@/hooks/useShopOwner'
@@ -78,6 +79,8 @@ interface InLine {
   unit_cost: string
   selling_price: string
   old_selling: string | null
+  order_line_id?: number
+  ordered?: number
 }
 
 let seq = 0
@@ -89,18 +92,34 @@ const newPart = (name: string, barcode = ''): InLine => ({
   key: `r${++seq}`, item_id: null, name, part_number: '', barcode, stock: null, quantity: 1, unit_cost: '', selling_price: '', old_selling: null,
 })
 
-/** Receive a delivery: scan what came in, type the buying prices, and it all goes on the shelf. */
+/** Receive a delivery: scan what came in, type the buying prices, and it all goes on the shelf. ?order= receives against an order. */
 export function ReceiveStock() {
+  const [params] = useSearchParams()
+  const orderId = params.get('order')
+  const order = useQuery({ queryKey: ['shop', 'order', orderId], queryFn: () => get<OrderDetail>(`/shop/orders/${orderId}/`), enabled: !!orderId })
+  if (orderId && order.isLoading) return <Loading />
+  return <ReceiveForm order={order.data} />
+}
+
+function fromOrder(o: OrderDetail): InLine[] {
+  return o.lines.filter((l) => l.received < l.quantity).map((l) => ({
+    key: `r${++seq}`, item_id: l.item_id, name: l.description, part_number: l.part_number, barcode: l.barcode, stock: null,
+    quantity: l.quantity - l.received, unit_cost: Number(l.unit_cost) ? l.unit_cost : '', selling_price: l.selling_price ?? '',
+    old_selling: l.selling_price, order_line_id: l.id, ordered: l.quantity - l.received,
+  }))
+}
+
+function ReceiveForm({ order }: { order?: OrderDetail }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [params] = useSearchParams()
   const suppliers = useQuery({ queryKey: ['shop', 'suppliers', 'all'], queryFn: () => get<Paginated<ShopSupplier>>('/shop/suppliers/?page_size=200') })
-  const [supplierId, setSupplierId] = useState(params.get('supplier') ?? '')
+  const [supplierId, setSupplierId] = useState(order ? String(order.supplier_id) : params.get('supplier') ?? '')
   const [addingSupplier, setAddingSupplier] = useState(false)
   const [ref, setRef] = useState('')
   const [day, setDay] = useState(() => new Date().toLocaleDateString('en-CA'))
   const [notes, setNotes] = useState('')
-  const [lines, setLines] = useState<InLine[]>([])
+  const [lines, setLines] = useState<InLine[]>(() => (order ? fromOrder(order) : []))
   const [paidNow, setPaidNow] = useState(false)
   const [pay, setPay] = useState(() => emptyPayment())
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -139,9 +158,9 @@ export function ReceiveStock() {
     setErrors({})
     try {
       const p = await post<Purchase>('/shop/purchases/', {
-        supplier_id: supplierId ? Number(supplierId) : null, supplier_ref: ref, received_on: day, notes,
+        supplier_id: supplierId ? Number(supplierId) : null, supplier_ref: ref, received_on: day, notes, order_id: order?.id,
         lines: lines.map((l) => ({
-          item_id: l.item_id, name: l.name, part_number: l.part_number, barcode: l.barcode, quantity: l.quantity, unit_cost: l.unit_cost,
+          order_line_id: l.order_line_id, item_id: l.item_id, name: l.name, part_number: l.part_number, barcode: l.barcode, quantity: l.quantity, unit_cost: l.unit_cost,
           selling_price: l.item_id && l.selling_price === l.old_selling ? undefined : l.selling_price,
         })),
         payment: paidNow ? toApiPayment(pay) : null,
@@ -158,7 +177,8 @@ export function ReceiveStock() {
   return (
     <>
       <Link to="/shop/purchases" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Stock received</Link>
-      <PageHeader title="Receive stock" description="Scan each part as you unpack it. Scanning again adds one more." />
+      <PageHeader title={order ? `Receive order ${order.number}` : 'Receive stock'}
+        description={order ? 'What is still to come from this order is filled in. Change quantities to what actually arrived and remove what didn\'t.' : 'Scan each part as you unpack it. Scanning again adds one more.'} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="grid content-start gap-3 surface p-4">
           <div className="relative">
@@ -200,7 +220,7 @@ export function ReceiveStock() {
                             <Input value={l.barcode} placeholder="Barcode (optional)" aria-label="Barcode" onChange={(e) => set(l.key, { barcode: e.target.value })} />
                           </div>
                         )}
-                        <p className="text-xs text-muted-foreground">{l.item_id ? [l.part_number, `${l.stock} in stock now`].filter(Boolean).join(' · ') : 'New part: gets its own code and label'}</p>
+                        <p className="text-xs text-muted-foreground">{l.ordered !== undefined && <span className="mr-1 rounded bg-primary/10 px-1 text-primary">ordered {l.ordered}</span>}{l.item_id ? [l.part_number, l.stock !== null && `${l.stock} in stock now`].filter(Boolean).join(' · ') : 'New part: gets its own code and label'}</p>
                       </div>
                       <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${l.name || 'line'}`} onClick={() => setLines(lines.filter((x) => x.key !== l.key))}><Trash2 /></Button>
                     </div>
@@ -228,7 +248,7 @@ export function ReceiveStock() {
           <section className="grid gap-3 surface p-4">
             <Field label="Supplier" htmlFor="rs-sup" error={errors.supplier}>
               <div className="flex gap-2">
-                <NativeSelect id="rs-sup" className="flex-1" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+                <NativeSelect id="rs-sup" className="flex-1" value={supplierId} disabled={!!order} onChange={(e) => setSupplierId(e.target.value)}>
                   <option value="">Choose…</option>
                   {suppliers.data?.results.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </NativeSelect>
@@ -264,6 +284,7 @@ export function PurchaseDetail() {
   const p = useQuery({ queryKey: ['shop', 'purchase', id], queryFn: () => get<Purchase>(`/shop/purchases/${id}/`) })
   const [paying, setPaying] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [sending, setSending] = useState(false)
   const [labels, setLabels] = useState(params.get('labels') === '1')
   if (p.isLoading) return <Loading />
   const d = p.data
@@ -278,7 +299,8 @@ export function PurchaseDetail() {
         actions={<>
           {live && owner && Number(d.balance) > 0 && <Button onClick={() => setPaying(true)}><Wallet /> Pay</Button>}
           <Button variant="outline" onClick={() => setLabels(true)}><Tag /> Print labels</Button>
-          {live && owner && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel delivery</Button>}
+          {live && d.lines.some((l) => l.quantity > l.returned_quantity) && <Button variant="outline" onClick={() => setSending(true)}><Undo2 /> Send back</Button>}
+          {live && owner && !d.returns.length && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel delivery</Button>}
         </>} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <section className="overflow-x-auto surface">
@@ -288,12 +310,13 @@ export function PurchaseDetail() {
               {d.lines.map((l) => (
                 <TableRow key={l.id}>
                   <TableCell><Link to={`/shop/inventory/${l.item_id}`} className="font-medium hover:underline">{l.name}</Link><span className="block text-xs text-muted-foreground">{[l.code, l.part_number].filter(Boolean).join(' · ')}</span></TableCell>
-                  <TableCell className="text-right tabular-nums">{l.quantity}</TableCell>
+                  <TableCell className="text-right tabular-nums">{l.quantity}{l.returned_quantity > 0 && <span className="block text-xs text-amber-700">{l.returned_quantity} sent back</span>}</TableCell>
                   <TableCell className="text-right tabular-nums">{money(l.unit_cost)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">{money(l.selling_price)}</TableCell>
                   <TableCell className="text-right tabular-nums">{money(l.line_total)}</TableCell>
                 </TableRow>
               ))}
+              {Number(d.returned_total) > 0 && <TableRow><TableCell colSpan={4} className="text-right text-muted-foreground">Sent back</TableCell><TableCell className="text-right tabular-nums text-muted-foreground">− {money(d.returned_total)}</TableCell></TableRow>}
               <TableRow><TableCell colSpan={4} className="text-right font-semibold">Total</TableCell><TableCell className="text-right font-semibold tabular-nums">{money(d.total)}</TableCell></TableRow>
             </TableBody>
           </Table>
@@ -319,7 +342,23 @@ export function PurchaseDetail() {
               <p className="mt-2 text-xs text-muted-foreground">To undo a payment, void it from the supplier's statement.</p>
             </section>
           )}
+          {d.returns.length > 0 && (
+            <section className="surface p-4">
+              <h2 className="mb-2 font-semibold">Sent back</h2>
+              <ul className="divide-y">
+                {d.returns.map((x) => (
+                  <li key={x.id} className="grid gap-0.5 py-2">
+                    <span className="flex justify-between"><b>{x.number}</b><span className="tabular-nums">− {money(x.value)}</span></span>
+                    {x.lines.map((l, i) => <span key={i} className="text-xs">{l.quantity} × {l.name}</span>)}
+                    {Number(x.refund_amount) > 0 && <span className="text-xs">{x.refund_method === 'Credit on another bill' ? `${money(x.refund_amount)} put as credit on other bills` : `They paid back ${money(x.refund_amount)} by ${x.refund_method}${x.refund_reference ? ` ${x.refund_reference}` : ''}`}</span>}
+                    <span className="text-xs text-muted-foreground">{x.reason} · {x.returned_by_name} · {dateTime(x.returned_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <section className="grid gap-1 surface p-4 text-muted-foreground">
+            {d.order_id && <Link to={`/shop/orders/${d.order_id}`} className="text-primary hover:underline">Against order {d.order_number} →</Link>}
             {d.received_by_name && <p>Received by {d.received_by_name}</p>}
             {d.notes && <p>{d.notes}</p>}
             {d.status === 'cancelled' && <p className="text-destructive">Cancelled {dateTime(d.cancelled_at)} by {d.cancelled_by_name}: {d.cancel_reason}</p>}
@@ -327,11 +366,98 @@ export function PurchaseDetail() {
         </aside>
       </div>
       {paying && <PaymentDialog paying title={`Pay for ${d.number}`} path={`/shop/purchases/${d.id}/pay/`} owed={Number(d.balance)} onClose={() => setPaying(false)} onDone={refresh} />}
+      {sending && <SendBackDialog d={d} onClose={() => setSending(false)} onDone={refresh} />}
       {cancelling && <ReasonDialog title={`Cancel ${d.number}?`} action="Cancel delivery"
         text={Number(d.amount_paid) > 0 ? 'This delivery has payments. Void them first (on the supplier\'s statement), then cancel.' : 'Use this if it was entered by mistake. The parts come back off stock. If the supplier took parts back, use this too.'}
         onClose={() => setCancelling(false)} onConfirm={async (reason) => { await post(`/shop/purchases/${d.id}/cancel/`, { reason }); refresh() }} />}
       {labels && <PrintLabelsDialog onClose={closeLabels}
         items={d.lines.map((l) => ({ id: l.item_id, name: l.name, brand: l.brand, part_number: l.part_number, selling_price: l.selling_price, scan_code: l.scan_code, location: l.location, quantity: l.quantity }))} />}
     </>
+  )
+}
+
+/** Parts going back to the supplier. Works out what comes off their bill and what they owe us back. */
+function SendBackDialog({ d, onClose, onDone }: { d: Purchase; onClose: () => void; onDone: () => void }) {
+  const open = d.lines.filter((l) => l.quantity > l.returned_quantity)
+  const [qty, setQty] = useState<Record<number, number>>({})
+  const [reason, setReason] = useState('')
+  const [method, setMethod] = useState('cash')
+  const [reference, setReference] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [busy, run] = useBusy()
+  const picked = open.filter((l) => (qty[l.id] ?? 0) > 0)
+  const everything = open.every((l) => (qty[l.id] ?? 0) === l.quantity - l.returned_quantity)
+  const value = everything ? Number(d.total) : Math.min(picked.reduce((a, l) => a + Number(l.unit_cost) * qty[l.id], 0), Number(d.total))
+  const refund = Math.max(Number(d.amount_paid) - (Number(d.total) - value), 0)
+  const offOwed = Math.min(value, Number(d.balance))
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader><DialogTitle>Send parts back to {d.supplier_name}</DialogTitle></DialogHeader>
+        <div className="grid gap-3 text-sm">
+          <ul className="divide-y rounded-lg border">
+            {open.map((l) => {
+              const left = Math.min(l.quantity - l.returned_quantity, l.in_stock)
+              return (
+                <li key={l.id} className="flex items-center justify-between gap-3 p-3">
+                  <span className="min-w-0">
+                    <span className="font-medium">{l.name}</span>
+                    <span className="block text-xs text-muted-foreground">Got {l.quantity} at {money(l.unit_cost)} · {l.in_stock} in stock{l.returned_quantity > 0 && ` · ${l.returned_quantity} already back`}</span>
+                    {left > 0 && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setQty({ ...qty, [l.id]: left })}>All {left}</button>}
+                  </span>
+                  <Input type="number" min={0} max={left} inputMode="numeric" className="w-20 text-right" aria-label={`How many ${l.name} back`}
+                    value={qty[l.id] ?? ''} placeholder="0" disabled={left <= 0}
+                    onChange={(e) => setQty({ ...qty, [l.id]: Math.max(0, Math.min(left, Math.floor(Number(e.target.value) || 0))) })} />
+                </li>
+              )
+            })}
+          </ul>
+          {errors.lines && <p className="text-destructive">{errors.lines}</p>}
+          <Field label="Why is it going back?" htmlFor="sb-reason" error={errors.reason}>
+            <Input id="sb-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. faulty, wrong part" />
+          </Field>
+          {picked.length > 0 && (
+            <div className="grid gap-1 rounded-lg bg-muted/60 p-3">
+              <p className="flex justify-between"><span>Worth</span><b className="tabular-nums">{money(value)}</b></p>
+              {offOwed > 0 && <p className="flex justify-between"><span>Comes off what we owe them</span><span className="tabular-nums">{money(offOwed)}</span></p>}
+              {refund > 0 ? <p className="flex justify-between text-base font-semibold"><span>They owe us back</span><span className="tabular-nums">{money(refund)}</span></p>
+                : <p className="text-muted-foreground">Nothing for them to pay back.</p>}
+            </div>
+          )}
+          {refund > 0 && (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="They settle it by" htmlFor="sb-method" error={errors.method}>
+                <NativeSelect id="sb-method" value={method} onChange={(e) => setMethod(e.target.value)}>
+                  {PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                  <option value="credit">Credit on our other bills</option>
+                </NativeSelect>
+              </Field>
+              {method !== 'credit' && <Field label={method === 'mpesa' ? 'M-Pesa code' : 'Reference'} htmlFor="sb-ref" error={errors.reference}>
+                <Input id="sb-ref" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} />
+              </Field>}
+            </div>
+          )}
+          {errors.method && refund <= 0 && <p className="text-destructive">{errors.method}</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button disabled={busy || !picked.length || !reason.trim() || (refund > 0 && method === 'mpesa' && !reference.trim())} onClick={() => run(async () => {
+            setErrors({})
+            try {
+              await post(`/shop/purchases/${d.id}/return/`, {
+                reason, lines: picked.map((l) => ({ purchase_line_id: l.id, quantity: qty[l.id] })),
+                refund: refund > 0 ? { method, reference } : undefined,
+              })
+              toast.success('Sent back. Stock updated.')
+              onDone()
+              onClose()
+            } catch (e) {
+              if (e instanceof ApiError) setErrors(e.fields)
+              toast.error((e as Error).message)
+            }
+          })}>Send back</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -30,13 +30,14 @@ export function A4Document({ doc, className }: { doc: ShopDoc; className?: strin
           <p>Date: {date(doc.date)}</p>
           {doc.due_date && Number(doc.balance) > 0 && <p>Due: {date(doc.due_date)}</p>}
           {doc.valid_until && <p>Valid until: {date(doc.valid_until)}</p>}
+          {doc.expected_on && <p>Needed by: {date(doc.expected_on)}</p>}
           {['cancelled', 'void', 'expired', 'declined'].includes(doc.status) && <p className="mt-1 font-bold uppercase">{doc.status_display}</p>}
         </div>
       </div>
 
       {c && (
         <div className="mt-4">
-          <p className="text-xs font-semibold uppercase text-neutral-600">{doc.kind === 'quotation' ? 'Prepared for' : isReceipt ? 'Received from' : 'Bill to'}</p>
+          <p className="text-xs font-semibold uppercase text-neutral-600">{doc.kind === 'quotation' ? 'Prepared for' : doc.kind === 'order' ? 'Order to' : isReceipt ? 'Received from' : 'Bill to'}</p>
           <p className="font-semibold">{c.name}</p>
           {c.contact && <p>{c.contact}</p>}
           {c.phone && <p>{c.phone}</p>}
@@ -109,14 +110,14 @@ export function A4Document({ doc, className }: { doc: ShopDoc; className?: strin
         </>
       )}
 
-      {s.payment_details && doc.kind !== 'receipt' && Number(doc.balance ?? doc.total) > 0 && (
+      {s.payment_details && doc.kind !== 'receipt' && doc.kind !== 'order' && Number(doc.balance ?? doc.total) > 0 && (
         <div className="mt-6 rounded border border-neutral-400 p-3">
           <p className="text-xs font-semibold uppercase text-neutral-600">How to pay</p>
           <p className="whitespace-pre-line">{s.payment_details}</p>
         </div>
       )}
       <div className="mt-8 flex justify-between text-xs text-neutral-600">
-        <span>{doc.served_by && `Served by ${doc.served_by}`}</span>
+        <span>{doc.served_by && `${doc.kind === 'order' ? 'Ordered by' : 'Served by'} ${doc.served_by}`}</span>
         <span>{s.footer}</span>
       </div>
     </div>
@@ -187,7 +188,7 @@ function ThermalDoc({ doc }: { doc: ShopDoc }) {
         </>
       )}
       <div className="hr" />
-      {s.payment_details && Number(doc.balance ?? 0) > 0 && <div className="pre">{s.payment_details}</div>}
+      {s.payment_details && doc.kind !== 'order' && Number(doc.balance ?? 0) > 0 && <div className="pre">{s.payment_details}</div>}
       {doc.served_by && <div className="c">Served by {doc.served_by}</div>}
       {s.footer && <div className="c">{s.footer}</div>}
       <div className="c small">{shareUrl(doc.token).replace(/^https?:\/\//, '')}</div>
@@ -220,6 +221,10 @@ export function printThermal(doc: ShopDoc) {
 
 export function whatsappText(doc: ShopDoc) {
   const name = doc.customer?.name && doc.customer.name !== 'Customer' ? ` ${doc.customer.name}` : ''
+  if (doc.kind === 'order') {
+    return `Hello${name}, please supply the parts on our order ${doc.number}${doc.expected_on ? ` by ${date(doc.expected_on)}` : ''}:\n${
+      (doc.lines ?? []).map((l) => `- ${l.quantity} × ${l.description}${l.part_number ? ` (${l.part_number})` : ''}`).join('\n')}\nFull order: ${shareUrl(doc.token)}\n${doc.shop.name}${doc.shop.phone ? `, ${doc.shop.phone}` : ''}`
+  }
   const what = doc.kind === 'receipt'
     ? `your payment receipt ${doc.number} for ${money(doc.amount)}`
     : doc.kind === 'quotation'

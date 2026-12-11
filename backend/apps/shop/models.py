@@ -159,6 +159,7 @@ class ShopStockMovement(models.Model):
         UNRECEIVED = "unreceived", "Delivery cancelled"
         LOADED = "loaded", "Given to agent"
         UNLOADED = "unloaded", "Returned by agent"
+        SENT_BACK = "sent_back", "Sent back to supplier"
 
     item = models.ForeignKey(ShopItem, on_delete=models.CASCADE, related_name="movements")
     change = models.IntegerField()
@@ -216,6 +217,9 @@ class ShopCustomer(TimeStampedModel):
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    share_token = models.CharField(max_length=32, null=True, blank=True, unique=True, editable=False,
+                                   help_text="For the statement link sent by WhatsApp. Made the first time it's shared.")
 
     class Meta:
         ordering = ["name", "id"]
@@ -450,6 +454,9 @@ class ShopPurchase(TimeStampedModel):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     cancel_reason = models.CharField(max_length=255, blank=True)
+    returned_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"),
+                                         help_text="Value of parts sent back. Already taken off total.")
+    order = models.ForeignKey("ShopPurchaseOrder", null=True, blank=True, on_delete=models.SET_NULL, related_name="deliveries")
 
     class Meta:
         ordering = ["-received_on", "-id"]
@@ -478,6 +485,86 @@ class ShopPurchaseLine(models.Model):
     quantity = models.PositiveIntegerField()
     unit_cost = models.DecimalField(max_digits=12, decimal_places=2)
     line_total = models.DecimalField(max_digits=12, decimal_places=2)
+    returned_quantity = models.PositiveIntegerField(default=0)
+    order_line = models.ForeignKey("ShopPurchaseOrderLine", null=True, blank=True, on_delete=models.SET_NULL, related_name="received_lines")
+
+    class Meta:
+        ordering = ["id"]
+
+
+class ShopSupplierReturn(models.Model):
+    """Parts sent back to a supplier from a delivery. Takes the value off their bill; anything we
+    had already paid beyond the new total comes back as a refund or as credit on another bill."""
+
+    class Settle(models.TextChoices):
+        CASH = "cash", "Cash"
+        MPESA = "mpesa", "M-Pesa"
+        BANK = "bank", "Bank transfer"
+        CHEQUE = "cheque", "Cheque"
+        OTHER = "other", "Other"
+        CREDIT = "credit", "Credit on another bill"
+
+    number = models.CharField(max_length=20, unique=True)
+    purchase = models.ForeignKey(ShopPurchase, on_delete=models.PROTECT, related_name="returns")
+    supplier = models.ForeignKey(ShopSupplier, on_delete=models.PROTECT, related_name="returns")
+    value = models.DecimalField(max_digits=12, decimal_places=2)
+    refund_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    refund_method = models.CharField(max_length=10, choices=Settle.choices, blank=True)
+    refund_reference = models.CharField(max_length=80, blank=True)
+    credit_payment = models.OneToOneField("ShopSupplierPayment", null=True, blank=True, on_delete=models.PROTECT, related_name="from_return")
+    reason = models.CharField(max_length=255)
+    returned_at = models.DateTimeField(default=timezone.now, db_index=True)
+    returned_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-returned_at", "-id"]
+
+    def __str__(self):
+        return self.number
+
+
+class ShopSupplierReturnLine(models.Model):
+    ret = models.ForeignKey(ShopSupplierReturn, on_delete=models.CASCADE, related_name="lines")
+    purchase_line = models.ForeignKey(ShopPurchaseLine, on_delete=models.PROTECT, related_name="return_lines")
+    quantity = models.PositiveIntegerField()
+    value = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+
+
+class ShopPurchaseOrder(TimeStampedModel):
+    """What we asked a supplier for. Sent by WhatsApp or printed; deliveries are received against it."""
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Waiting for delivery"
+        RECEIVED = "received", "Received"
+        CANCELLED = "cancelled", "Closed"
+
+    number = models.CharField(max_length=20, unique=True)
+    token = models.CharField(max_length=32, unique=True, default=new_token, editable=False)
+    supplier = models.ForeignKey(ShopSupplier, on_delete=models.PROTECT, related_name="orders")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN, db_index=True)
+    expected_on = models.DateField(null=True, blank=True)
+    total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    notes = models.CharField(max_length=500, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.number
+
+
+class ShopPurchaseOrderLine(models.Model):
+    order = models.ForeignKey(ShopPurchaseOrder, on_delete=models.CASCADE, related_name="lines")
+    item = models.ForeignKey(ShopItem, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    description = models.CharField(max_length=255)
+    part_number = models.CharField(max_length=80, blank=True)
+    quantity = models.PositiveIntegerField()
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), help_text="Price we expect to pay.")
+    line_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
 
     class Meta:
         ordering = ["id"]
