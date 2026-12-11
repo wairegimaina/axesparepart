@@ -1,7 +1,7 @@
 import { Bell, LifeBuoy, MapPin, Package, Settings } from 'lucide-react'
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Loading } from '@/components/common'
-import { useMe } from '@/hooks/useAuth'
+import { homeFor, useMe } from '@/hooks/useAuth'
 import { cn } from '@/lib/utils'
 
 const links = [
@@ -17,7 +17,7 @@ export default function AccountLayout() {
   const location = useLocation()
   if (isLoading) return <Loading />
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />
-  if (me.role !== 'customer') return <Navigate to={me.role === 'admin' ? '/admin' : '/supplier'} replace />
+  if (me.role !== 'customer') return <Navigate to={homeFor(me)} replace />
   return (
     <div className="mx-auto grid max-w-6xl gap-6 px-4 py-8 md:grid-cols-[200px_1fr] print:block print:p-0">
       <nav className="flex gap-1 overflow-x-auto [scrollbar-width:none] md:flex-col print:hidden" aria-label="Account">

@@ -327,3 +327,57 @@ export interface SupplierPaymentRow {
   void_reason: string
   applied_to: { purchase_id: number; number: string; amount: string }[]
 }
+
+// ---------- field agents ----------
+
+export interface ShopAgent {
+  id: number
+  full_name: string
+  email: string
+  phone: string
+  commission_rate: string
+  can_discount: boolean
+  max_discount_percent: string
+  notes: string
+  is_active: boolean
+  open_load: null | { id: number; number: string; status: 'out' | 'submitted'; issued_at: string }
+  today_sales: { count: number; total: string }
+  commission_owed: string
+  flagged_loads: number
+  created_at: string
+}
+
+export type LoadStatus = 'out' | 'submitted' | 'closed' | 'cancelled'
+
+export interface LoadRow {
+  id: number
+  number: string
+  agent_id: number
+  agent_name: string
+  status: LoadStatus
+  status_display: string
+  issued_at: string
+  submitted_at: string | null
+  closed_at: string | null
+  sales_total: string
+  cash_short: string
+  stock_short_value: string
+  commission: string
+  flagged: boolean
+  pieces: number
+}
+
+export interface LoadDetail extends LoadRow {
+  notes: string
+  agent_cash: string | null
+  agent_note: string
+  cash_expected: string
+  cash_received: string
+  commission_rate: string
+  check_note: string
+  lines: { item_id: number; code: string; name: string; part_number: string; unit_price: string; quantity_out: number; sold: number; left: number; agent_returned: number | null; quantity_returned: number; quantity_short: number }[]
+  sales: { id: number; number: string; sold_at: string; customer: string; total: string; discount: string; status: string; method: string }[]
+  money: Record<string, string>
+  issued_by_name: string
+  closed_by_name: string
+}

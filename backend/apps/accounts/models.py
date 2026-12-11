@@ -30,6 +30,7 @@ class User(AbstractUser):
         ADMIN = "admin", "Administrator"
         SUPPLIER = "supplier", "Supplier"
         CUSTOMER = "customer", "Customer"
+        AGENT = "agent", "Field sales agent"
 
     username = None
     first_name = None

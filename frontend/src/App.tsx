@@ -82,6 +82,12 @@ const ShopReceiveStock = lazy(() => import('@/pages/shop/Purchases').then((m) =>
 const ShopPurchaseDetail = lazy(() => import('@/pages/shop/Purchases').then((m) => ({ default: m.PurchaseDetail })))
 const ShopSupplierList = lazy(() => import('@/pages/shop/Suppliers').then((m) => ({ default: m.SupplierList })))
 const ShopSupplierDetail = lazy(() => import('@/pages/shop/Suppliers').then((m) => ({ default: m.SupplierDetail })))
+const ShopAgentBoard = lazy(() => import('@/pages/shop/Agents').then((m) => ({ default: m.AgentBoard })))
+const ShopAgentDetail = lazy(() => import('@/pages/shop/Agents').then((m) => ({ default: m.AgentDetail })))
+const ShopLoadList = lazy(() => import('@/pages/shop/Loads').then((m) => ({ default: m.LoadList })))
+const ShopNewLoad = lazy(() => import('@/pages/shop/Loads').then((m) => ({ default: m.NewLoad })))
+const ShopLoadDetail = lazy(() => import('@/pages/shop/Loads').then((m) => ({ default: m.LoadDetail })))
+const AgentApp = lazy(() => import('@/pages/agent/AgentApp'))
 const SharedDoc = lazy(() => import('@/pages/public/SharedDoc'))
 
 function Root() {
@@ -169,6 +175,7 @@ const router = createBrowserRouter([
         ],
       },
       { path: '/d/:token', element: <SharedDoc /> },
+      { path: '/agent/*', element: <AgentApp /> },
       {
         path: '/shop',
         element: <ShopLayout />,
@@ -197,6 +204,11 @@ const router = createBrowserRouter([
           { path: 'purchases/:id', element: <ShopPurchaseDetail /> },
           { path: 'suppliers', element: <ShopSupplierList /> },
           { path: 'suppliers/:id', element: <ShopSupplierDetail /> },
+          { path: 'agents', element: <ShopAgentBoard /> },
+          { path: 'agents/:id', element: <ShopAgentDetail /> },
+          { path: 'loads', element: <ShopLoadList /> },
+          { path: 'loads/new', element: <ShopNewLoad /> },
+          { path: 'loads/:id', element: <ShopLoadDetail /> },
           ...SHOP_SECTIONS.filter((s) => s.phase > LIVE_PHASE)
             .map((s) => ({ path: s.to.slice('/shop/'.length), element: <ComingSoon title={s.label} description={s.description} /> })),
           { path: 'notifications', element: <Notifications /> },

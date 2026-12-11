@@ -250,6 +250,11 @@ def cancel_sale(sale: ShopSale, user, reason: str) -> ShopSale:
     back = defaultdict(int)
     for ln in sale.lines.exclude(item=None):
         back[ln.item_id] += ln.quantity
+    if sale.load_id:
+        # Sold by an agent: the parts go back to the agent's load, not the shelf.
+        if sale.load.status not in ("out", "submitted"):
+            raise ValidationError("This agent's day is already checked in, so the sale can't be cancelled now.")
+        back = {}
     for item in ShopItem.objects.select_for_update().filter(id__in=back).order_by("id"):
         services.adjust(item, back[item.id], ShopStockMovement.Reason.CANCELLED, user, sale.number)
     sale.status = ShopSale.Status.CANCELLED

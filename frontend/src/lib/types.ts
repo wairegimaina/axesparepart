@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'supplier' | 'customer'
+export type Role = 'admin' | 'supplier' | 'customer' | 'agent'
 export type MemberRole = 'owner' | 'manager' | 'sales' | 'inventory'
 export type SupplierStatus = 'pending' | 'approved' | 'rejected' | 'suspended'
 export type ListingStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'archived'

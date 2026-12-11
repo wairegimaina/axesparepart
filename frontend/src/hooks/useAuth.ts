@@ -29,6 +29,7 @@ export function useLogout() {
 export function homeFor(me: Me | null | undefined) {
   if (!me) return '/'
   if (me.role === 'admin') return '/admin'
+  if (me.role === 'agent') return '/agent'
   if (me.supplier) return '/supplier'
   return '/'
 }

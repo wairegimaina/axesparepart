@@ -17,6 +17,7 @@ from apps.orders import views as orders
 from apps.payments import views as payments
 from apps.reports import views as reports
 from apps.shop import views as shop
+from apps.shop import views_agents as shop_agents
 from apps.shop import views_buying as shop_buying
 from apps.shop import views_sales as shop_sales
 from apps.suppliers import views as suppliers
@@ -60,11 +61,16 @@ shop_api.register("quotations", shop_sales.ShopQuotationViewSet, basename="shop-
 shop_api.register("suppliers", shop_buying.ShopSupplierViewSet, basename="shop-supplier")
 shop_api.register("purchases", shop_buying.ShopPurchaseViewSet, basename="shop-purchase")
 shop_api.register("supplier-payments", shop_buying.ShopSupplierPaymentViewSet, basename="shop-supplier-payment")
+shop_api.register("agents", shop_agents.ShopAgentViewSet, basename="shop-agent")
+shop_api.register("loads", shop_agents.AgentLoadViewSet, basename="shop-load")
 
 shop_urls = [
     path("settings/", shop.ShopSettingsView.as_view()),
     path("movements/", shop.ShopMovementListView.as_view()),
     path("public/<str:token>/", shop_sales.PublicDocumentView.as_view()),
+    path("agent/today/", shop_agents.AgentTodayView.as_view()),
+    path("agent/sales/", shop_agents.AgentSaleView.as_view()),
+    path("agent/finish/", shop_agents.AgentFinishView.as_view()),
     path("", include(shop_api.urls)),
 ]
 

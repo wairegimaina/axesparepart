@@ -36,18 +36,39 @@ function setHead(selector: string, create: () => HTMLElement) {
   if (!document.head.querySelector(selector)) document.head.appendChild(create())
 }
 
-/** Link the shop manifest and iPhone/iPad app tags, and register the offline helper. */
-export function enableShopApp() {
-  setHead('link[rel="manifest"]', () => Object.assign(document.createElement('link'), { rel: 'manifest', href: '/shop.webmanifest' }))
+const APPS = {
+  shop: { manifest: '/shop.webmanifest', title: 'My Shop', sw: '/shop-sw.js', scope: '/shop' },
+  agent: { manifest: '/agent.webmanifest', title: 'Axe Agent', sw: '/agent-sw.js', scope: '/agent' },
+}
+
+/** Link an app's manifest and iPhone/iPad app tags, and register its service worker. */
+function enableApp(kind: keyof typeof APPS) {
+  const app = APPS[kind]
+  setHead('link[rel="manifest"]', () => Object.assign(document.createElement('link'), { rel: 'manifest', href: app.manifest }))
   setHead('meta[name="apple-mobile-web-app-capable"]', () => Object.assign(document.createElement('meta'), { name: 'apple-mobile-web-app-capable', content: 'yes' }))
   setHead('meta[name="mobile-web-app-capable"]', () => Object.assign(document.createElement('meta'), { name: 'mobile-web-app-capable', content: 'yes' }))
-  setHead('meta[name="apple-mobile-web-app-title"]', () => Object.assign(document.createElement('meta'), { name: 'apple-mobile-web-app-title', content: 'My Shop' }))
+  setHead('meta[name="apple-mobile-web-app-title"]', () => Object.assign(document.createElement('meta'), { name: 'apple-mobile-web-app-title', content: app.title }))
   setHead('meta[name="apple-mobile-web-app-status-bar-style"]', () => Object.assign(document.createElement('meta'), { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' }))
   const touchIcon = document.head.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')
   if (touchIcon) touchIcon.href = '/shop-icon-192.png'
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
-    navigator.serviceWorker.register('/shop-sw.js', { scope: '/shop' }).catch(() => {})
+    navigator.serviceWorker.register(app.sw, { scope: app.scope }).catch(() => {})
   }
+}
+
+export const enableShopApp = () => enableApp('shop')
+
+/** The agent app must open with no signal: save every app file this page has loaded. */
+export function enableAgentApp() {
+  enableApp('agent')
+  if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return
+  const send = () => navigator.serviceWorker.ready.then((reg) => {
+    const urls = performance.getEntriesByType('resource').map((e) => e.name)
+      .filter((u) => u.startsWith(location.origin + '/assets/'))
+    reg.active?.postMessage({ type: 'cache', urls })
+  })
+  void send()
+  window.setTimeout(() => void send(), 8000)
 }
 
 export function disableShopApp() {
@@ -64,6 +85,18 @@ export function useShopApp() {
     enableShopApp()
     const title = document.title
     document.title = 'My Shop · Axe'
+    return () => {
+      disableShopApp()
+      document.title = title
+    }
+  }, [])
+}
+
+export function useAgentApp() {
+  useEffect(() => {
+    enableAgentApp()
+    const title = document.title
+    document.title = 'Axe Agent'
     return () => {
       disableShopApp()
       document.title = title

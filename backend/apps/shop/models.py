@@ -157,6 +157,8 @@ class ShopStockMovement(models.Model):
         CORRECTION = "correction", "Correction"
         CANCELLED = "cancelled", "Sale cancelled"
         UNRECEIVED = "unreceived", "Delivery cancelled"
+        LOADED = "loaded", "Given to agent"
+        UNLOADED = "unloaded", "Returned by agent"
 
     item = models.ForeignKey(ShopItem, on_delete=models.CASCADE, related_name="movements")
     change = models.IntegerField()
@@ -262,6 +264,10 @@ class ShopSale(TimeStampedModel):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     cancel_reason = models.CharField(max_length=255, blank=True)
+    load = models.ForeignKey("AgentLoad", null=True, blank=True, on_delete=models.PROTECT, related_name="sales",
+                             help_text="Sold by a field agent from this load of stock.")
+    client_ref = models.CharField(max_length=40, null=True, blank=True, unique=True,
+                                  help_text="Id from the agent's phone, so a sale sent twice is only saved once.")
 
     class Meta:
         ordering = ["-sold_at", "-id"]
@@ -503,3 +509,108 @@ class ShopSupplierPaymentAllocation(models.Model):
 
     class Meta:
         ordering = ["id"]
+
+
+# ---------- field agents ----------
+
+class ShopAgent(TimeStampedModel):
+    """A field sales agent: takes stock out for the day, sells from the phone app, brings the rest back."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="shop_agent")
+    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"),
+                                          validators=[MinValueValidator(0)], help_text="% of what they sell.")
+    can_discount = models.BooleanField(default=False)
+    max_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"),
+                                               validators=[MinValueValidator(0)])
+    notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["user__full_name", "id"]
+
+    def __str__(self):
+        return self.user.full_name or self.user.email
+
+    @property
+    def name(self) -> str:
+        return str(self)
+
+
+class AgentLoad(TimeStampedModel):
+    """
+    Stock an agent takes out. Out -> (agent says what's left) -> checked in at the shop by staff,
+    who count what came back and the cash. Anything missing is a shortage and the load is flagged.
+    """
+
+    class Status(models.TextChoices):
+        OUT = "out", "Out selling"
+        SUBMITTED = "submitted", "Back, waiting for check-in"
+        CLOSED = "closed", "Checked in"
+        CANCELLED = "cancelled", "Cancelled"
+
+    number = models.CharField(max_length=20, unique=True)
+    agent = models.ForeignKey(ShopAgent, on_delete=models.PROTECT, related_name="loads")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OUT, db_index=True)
+    issued_at = models.DateTimeField(default=timezone.now, db_index=True)
+    issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    notes = models.CharField(max_length=500, blank=True)
+    # The agent's end-of-day report.
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    agent_cash = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, help_text="Cash the agent says they have.")
+    agent_note = models.CharField(max_length=500, blank=True)
+    # Check-in at the shop.
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    sales_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    cash_expected = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    cash_received = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    cash_short = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    stock_short_value = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    commission = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
+    flagged = models.BooleanField(default=False, db_index=True)
+    check_note = models.CharField(max_length=500, blank=True)
+
+    class Meta:
+        ordering = ["-issued_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["agent"], condition=Q(status__in=["out", "submitted"]), name="one_open_load_per_agent"),
+        ]
+
+    def __str__(self):
+        return self.number
+
+
+class AgentLoadLine(models.Model):
+    load = models.ForeignKey(AgentLoad, on_delete=models.CASCADE, related_name="lines")
+    item = models.ForeignKey(ShopItem, on_delete=models.PROTECT, related_name="load_lines")
+    quantity_out = models.PositiveIntegerField()
+    unit_price = models.DecimalField(max_digits=12, decimal_places=2, help_text="Selling price when it went out.")
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    agent_returned = models.PositiveIntegerField(null=True, blank=True, help_text="What the agent says is left.")
+    quantity_sold = models.PositiveIntegerField(default=0, help_text="Set at check-in.")
+    quantity_returned = models.PositiveIntegerField(default=0, help_text="Counted at the shop at check-in.")
+    quantity_short = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["load", "item"], name="one_line_per_item_per_load")]
+
+
+class AgentPayout(models.Model):
+    """Commission paid to an agent."""
+
+    number = models.CharField(max_length=20, unique=True)
+    agent = models.ForeignKey(ShopAgent, on_delete=models.PROTECT, related_name="payouts")
+    amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    method = models.CharField(max_length=10, choices=PaymentMethod.choices)
+    reference = models.CharField(max_length=80, blank=True)
+    note = models.CharField(max_length=255, blank=True)
+    paid_at = models.DateTimeField(default=timezone.now, db_index=True)
+    paid_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    voided_at = models.DateTimeField(null=True, blank=True)
+    void_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-paid_at", "-id"]
