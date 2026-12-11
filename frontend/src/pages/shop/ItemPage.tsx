@@ -16,6 +16,7 @@ import type { Category, Paginated, Ref } from '@/lib/types'
 import type { MovementReason, ShopItem, ShopMovement } from '@/lib/shop'
 import { useShopSettings } from '@/lib/shop'
 import { cn } from '@/lib/utils'
+import { useShopOwner } from '@/hooks/useShopOwner'
 
 interface Draft {
   name: string
@@ -177,6 +178,7 @@ const REASONS: { mode: 'add' | 'remove' | 'set'; reasons: { value: MovementReaso
 ]
 
 function StockPanel({ item, onChange }: { item: ShopItem; onChange: () => void }) {
+  const owner = useShopOwner()
   const navigate = useNavigate()
   const [mode, setMode] = useState<'add' | 'remove' | 'set' | null>(null)
   const [labels, setLabels] = useState(false)
@@ -217,7 +219,7 @@ function StockPanel({ item, onChange }: { item: ShopItem; onChange: () => void }
       <div className="grid gap-2 surface p-5">
         <Button variant="outline" onClick={() => setLabels(true)}><Printer /> Print labels</Button>
         <Button variant="ghost" disabled={busy} onClick={toggleArchive}>{item.is_active ? <><Archive /> Archive</> : <><ArchiveRestore /> Restore</>}</Button>
-        <Button variant="ghost" disabled={busy} className="text-destructive hover:text-destructive" onClick={remove}><Trash2 /> Delete</Button>
+        {owner && <Button variant="ghost" disabled={busy} className="text-destructive hover:text-destructive" onClick={remove}><Trash2 /> Delete</Button>}
         <p className="text-xs text-muted-foreground">Parts with stock history can only be archived, so the history stays.</p>
       </div>
       {mode && <AdjustDialog item={item} mode={mode} onClose={() => setMode(null)} onDone={onChange} />}

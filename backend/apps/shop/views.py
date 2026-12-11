@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from apps.catalogue.models import normalize_part_number
 from apps.core.audit import audit
-from apps.core.permissions import IsAdmin
+from .permissions import HideProfitFromStaff, IsShop  # noqa: F401
 
 from . import importer, services
 from .models import ShopItem, ShopSettings, ShopStockMovement, StockCount
@@ -26,9 +26,11 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 class ShopSettingsView(APIView):
-    """Full admins only (IsAdmin keeps orders staff out unless a view opts in)."""
+    """The owner changes settings; shop staff can read them (for printing)."""
 
-    permission_classes = [IsAdmin]
+    owner_only_writes = True
+
+    permission_classes = [IsShop]
 
     def get(self, request):
         return Response(ShopSettingsSerializer(ShopSettings.load()).data)
@@ -64,7 +66,9 @@ class ShopItemViewSet(viewsets.ModelViewSet):
     Stock changes only through /adjust/ (or a stock count), so every change has a reason.
     """
 
-    permission_classes = [IsAdmin]
+    owner_only_actions = {"destroy", "import_file"}
+
+    permission_classes = [IsShop]
     serializer_class = ShopItemSerializer
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     http_method_names = ["get", "post", "patch", "delete"]
@@ -185,7 +189,7 @@ class ShopItemViewSet(viewsets.ModelViewSet):
 class ShopMovementListView(generics.ListAPIView):
     """Every stock change in the shop, newest first. ?reason=, ?item=<id>."""
 
-    permission_classes = [IsAdmin]
+    permission_classes = [IsShop]
     serializer_class = MovementSerializer
     filter_backends = []
 
@@ -200,7 +204,9 @@ class ShopMovementListView(generics.ListAPIView):
 
 
 class StockCountViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
-    permission_classes = [IsAdmin]
+
+    owner_only_actions = {"apply"}
+    permission_classes = [IsShop]
     filter_backends = []
 
     def get_queryset(self):

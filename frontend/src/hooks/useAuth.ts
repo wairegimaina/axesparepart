@@ -30,6 +30,7 @@ export function homeFor(me: Me | null | undefined) {
   if (!me) return '/'
   if (me.role === 'admin') return '/admin'
   if (me.role === 'agent') return '/agent'
+  if (me.role === 'shop') return '/shop'
   if (me.supplier) return '/supplier'
   return '/'
 }

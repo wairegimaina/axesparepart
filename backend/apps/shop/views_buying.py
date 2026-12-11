@@ -12,7 +12,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from apps.core.audit import audit
-from apps.core.permissions import IsAdmin
+from .permissions import HideProfitFromStaff, IsShop  # noqa: F401
 
 from . import buying
 from .models import ShopItem, ShopPurchase, ShopSupplier, ShopSupplierPayment
@@ -59,7 +59,9 @@ class SupplierSerializer(serializers.ModelSerializer):
 class ShopSupplierViewSet(viewsets.ModelViewSet):
     """?search=, ?status=active|archived|all, ?owing=1."""
 
-    permission_classes = [IsAdmin]
+    owner_only_actions = {"destroy", "pay", "statement", "payables"}
+
+    permission_classes = [IsShop]
     serializer_class = SupplierSerializer
     http_method_names = ["get", "post", "patch", "delete"]
     filter_backends = []
@@ -217,7 +219,9 @@ class ShopPurchaseViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
     quantity, unit_cost, selling_price?}], payment?: {method, amount, reference?}}
     """
 
-    permission_classes = [IsAdmin]
+    owner_only_actions = {"pay", "cancel"}
+
+    permission_classes = [IsShop]
     filter_backends = []
 
     def get_queryset(self):
@@ -295,7 +299,9 @@ class SupplierPaymentSerializer(serializers.ModelSerializer):
 class ShopSupplierPaymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     """Money paid to suppliers. ?search=, ?supplier=, ?method=, ?from=&to=, ?voided=1."""
 
-    permission_classes = [IsAdmin]
+    owner_only = True
+
+    permission_classes = [IsShop]
     serializer_class = SupplierPaymentSerializer
     filter_backends = []
 

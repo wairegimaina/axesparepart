@@ -614,3 +614,36 @@ class AgentPayout(models.Model):
 
     class Meta:
         ordering = ["-paid_at", "-id"]
+
+
+# ---------- expenses ----------
+
+class ShopExpense(TimeStampedModel):
+    """Money the shop spends that isn't stock: rent, wages, transport… Used for net profit."""
+
+    class Category(models.TextChoices):
+        RENT = "rent", "Rent"
+        WAGES = "wages", "Wages and salaries"
+        TRANSPORT = "transport", "Transport and fuel"
+        UTILITIES = "utilities", "Electricity, water, internet"
+        AIRTIME = "airtime", "Airtime and phone"
+        LICENCES = "licences", "Licences and fees"
+        REPAIRS = "repairs", "Repairs"
+        MARKETING = "marketing", "Marketing"
+        BANK = "bank", "Bank and M-Pesa charges"
+        TAX = "tax", "Taxes"
+        OTHER = "other", "Other"
+
+    spent_on = models.DateField(default=timezone.localdate, db_index=True)
+    category = models.CharField(max_length=12, choices=Category.choices, default=Category.OTHER, db_index=True)
+    description = models.CharField(max_length=255)
+    amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    method = models.CharField(max_length=10, choices=PaymentMethod.choices, default=PaymentMethod.CASH)
+    reference = models.CharField(max_length=80, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-spent_on", "-id"]
+
+    def __str__(self):
+        return f"{self.spent_on} {self.description} {self.amount}"

@@ -18,6 +18,7 @@ import type { Paginated } from '@/lib/types'
 import type { PurchaseDetail as Purchase, PurchaseRow, ShopItem, ShopSupplier } from '@/lib/shop'
 import { cn } from '@/lib/utils'
 import { NewSupplierDialog } from './Suppliers'
+import { useShopOwner } from '@/hooks/useShopOwner'
 
 export function PurchaseList() {
   const navigate = useNavigate()
@@ -256,6 +257,7 @@ export function ReceiveStock() {
 }
 
 export function PurchaseDetail() {
+  const owner = useShopOwner()
   const { id } = useParams()
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
@@ -274,9 +276,9 @@ export function PurchaseDetail() {
       <Link to="/shop/purchases" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Stock received</Link>
       <PageHeader title={d.number} description={<span className="flex flex-wrap items-center gap-2">{date(d.received_on)} · <Link to={`/shop/suppliers/${d.supplier_id}`} className="hover:underline">{d.supplier_name}</Link>{d.supplier_ref && ` · their invoice ${d.supplier_ref}`} <PayBadge status={d.payment_status} /></span>}
         actions={<>
-          {live && Number(d.balance) > 0 && <Button onClick={() => setPaying(true)}><Wallet /> Pay</Button>}
+          {live && owner && Number(d.balance) > 0 && <Button onClick={() => setPaying(true)}><Wallet /> Pay</Button>}
           <Button variant="outline" onClick={() => setLabels(true)}><Tag /> Print labels</Button>
-          {live && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel delivery</Button>}
+          {live && owner && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel delivery</Button>}
         </>} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <section className="overflow-x-auto surface">

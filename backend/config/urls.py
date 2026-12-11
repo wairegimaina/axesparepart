@@ -19,6 +19,7 @@ from apps.reports import views as reports
 from apps.shop import views as shop
 from apps.shop import views_agents as shop_agents
 from apps.shop import views_buying as shop_buying
+from apps.shop import views_reports as shop_reports
 from apps.shop import views_sales as shop_sales
 from apps.suppliers import views as suppliers
 from apps.support import views as support
@@ -63,11 +64,15 @@ shop_api.register("purchases", shop_buying.ShopPurchaseViewSet, basename="shop-p
 shop_api.register("supplier-payments", shop_buying.ShopSupplierPaymentViewSet, basename="shop-supplier-payment")
 shop_api.register("agents", shop_agents.ShopAgentViewSet, basename="shop-agent")
 shop_api.register("loads", shop_agents.AgentLoadViewSet, basename="shop-load")
+shop_api.register("expenses", shop_reports.ShopExpenseViewSet, basename="shop-expense")
+shop_api.register("staff", shop_reports.ShopStaffViewSet, basename="shop-staff")
 
 shop_urls = [
     path("settings/", shop.ShopSettingsView.as_view()),
     path("movements/", shop.ShopMovementListView.as_view()),
     path("public/<str:token>/", shop_sales.PublicDocumentView.as_view()),
+    path("reports/", shop_reports.ReportView.as_view()),
+    path("reports/export/", shop_reports.ReportExportView.as_view()),
     path("agent/today/", shop_agents.AgentTodayView.as_view()),
     path("agent/sales/", shop_agents.AgentSaleView.as_view()),
     path("agent/finish/", shop_agents.AgentFinishView.as_view()),

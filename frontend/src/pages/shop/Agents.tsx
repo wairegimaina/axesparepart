@@ -15,6 +15,7 @@ import { dateTime, money } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
 import type { LoadRow, ShopAgent } from '@/lib/shop'
 import { cn } from '@/lib/utils'
+import { useShopOwner } from '@/hooks/useShopOwner'
 
 export function LoadBadge({ load }: { load: Pick<LoadRow, 'status' | 'status_display' | 'flagged'> }) {
   const tone = { out: 'bg-sky-100 text-sky-900', submitted: 'bg-amber-100 text-amber-900', closed: 'bg-emerald-100 text-emerald-900', cancelled: 'bg-muted text-muted-foreground' }[load.status]
@@ -29,6 +30,7 @@ export function LoadBadge({ load }: { load: Pick<LoadRow, 'status' | 'status_dis
 const agentLink = () => `${window.location.origin}/agent`
 
 export function AgentBoard() {
+  const owner = useShopOwner()
   const navigate = useNavigate()
   const [adding, setAdding] = useState(false)
   const list = useQuery({ queryKey: ['shop', 'agents'], queryFn: () => get<ShopAgent[]>('/shop/agents/') })
@@ -41,7 +43,7 @@ export function AgentBoard() {
       <PageHeader title="Field agents" description="Give agents stock for the day, see what they sell, and check them in when they come back."
         actions={<>
           <Button variant="outline" render={<Link to="/shop/loads" />}>All loads</Button>
-          <Button onClick={() => setAdding(true)}><Plus /> New agent</Button>
+          {owner && <Button onClick={() => setAdding(true)}><Plus /> New agent</Button>}
         </>} />
       {list.isLoading ? <Loading /> : !agents.length ? (
         <EmptyState title="No agents yet" description="Add an agent, give them stock, and they sell from the Axe Agent app on their phone." action={<Button onClick={() => setAdding(true)}><Plus /> New agent</Button>} />
@@ -152,6 +154,7 @@ function AgentDialog({ agent, onClose, onSaved }: { agent?: ShopAgent; onClose: 
 }
 
 export function AgentDetail() {
+  const owner = useShopOwner()
   const { id } = useParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -171,8 +174,8 @@ export function AgentDetail() {
         actions={<>
           {a.open_load ? <Button render={<Link to={`/shop/loads/${a.open_load.id}`} />}>{a.open_load.status === 'submitted' ? 'Check in' : 'Open today\'s load'}</Button>
             : a.is_active && <Button render={<Link to={`/shop/loads/new?agent=${a.id}`} />}><PackagePlus /> Give stock</Button>}
-          {owed > 0 && <Button variant="outline" onClick={() => setPaying(true)}><Wallet /> Pay commission</Button>}
-          <Button variant="ghost" onClick={() => setEditing(true)}>Edit</Button>
+          {owner && owed > 0 && <Button variant="outline" onClick={() => setPaying(true)}><Wallet /> Pay commission</Button>}
+          {owner && <Button variant="ghost" onClick={() => setEditing(true)}>Edit</Button>}
         </>} />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Sold today" value={money(a.today_sales.total)} hint={`${a.today_sales.count} sales`} />
@@ -205,7 +208,7 @@ export function AgentDetail() {
       ) : <p className="text-sm text-muted-foreground">No loads yet.</p>}
       {editing && <AgentDialog agent={a} onClose={() => setEditing(false)} onSaved={refresh} />}
       {paying && <PaymentDialog paying title={`Pay ${a.full_name}'s commission`} path={`/shop/agents/${a.id}/pay/`} owed={owed} onClose={() => setPaying(false)} onDone={refresh} />}
-      <ActiveSwitch agent={a} onDone={refresh} />
+      {owner && <ActiveSwitch agent={a} onDone={refresh} />}
     </>
   )
 }

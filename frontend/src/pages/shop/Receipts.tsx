@@ -12,6 +12,7 @@ import { get, post, qs } from '@/lib/api'
 import { dateTime, money } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
 import { PAYMENT_METHODS, type ReceiptRow } from '@/lib/shop'
+import { useShopOwner } from '@/hooks/useShopOwner'
 
 export function ReceiptList() {
   const navigate = useNavigate()
@@ -58,6 +59,7 @@ export function ReceiptList() {
 }
 
 export function ReceiptDetail() {
+  const owner = useShopOwner()
   const { id } = useParams()
   const qc = useQueryClient()
   const r = useQuery({ queryKey: ['shop', 'receipt', id], queryFn: () => get<ReceiptRow>(`/shop/receipts/${id}/`) })
@@ -69,7 +71,7 @@ export function ReceiptDetail() {
     <>
       <Link to="/shop/receipts" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Receipts</Link>
       <PageHeader title={d.number} description={`${dateTime(d.received_at)} · ${money(d.amount)} by ${d.method_display}${d.received_by_name ? ` · received by ${d.received_by_name}` : ''}`}
-        actions={!d.voided_at && <Button variant="ghost" onClick={() => setVoiding(true)}><Ban /> Void</Button>} />
+        actions={!d.voided_at && owner && <Button variant="ghost" onClick={() => setVoiding(true)}><Ban /> Void</Button>} />
       {d.voided_at && <p className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">Voided {dateTime(d.voided_at)}: {d.void_reason}</p>}
       <div className="grid max-w-3xl gap-4">
         <DocActions doc={d.document} />

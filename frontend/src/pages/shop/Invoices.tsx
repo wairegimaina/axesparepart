@@ -12,6 +12,7 @@ import { get, post, qs } from '@/lib/api'
 import { date, dateTime, money } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
 import type { SaleDetail, SaleRow } from '@/lib/shop'
+import { useShopOwner } from '@/hooks/useShopOwner'
 
 export function InvoiceList() {
   const navigate = useNavigate()
@@ -59,6 +60,7 @@ export function InvoiceList() {
 }
 
 export function InvoiceDetail() {
+  const owner = useShopOwner()
   const { id } = useParams()
   const qc = useQueryClient()
   const sale = useQuery({ queryKey: ['shop', 'sale', id], queryFn: () => get<SaleDetail>(`/shop/sales/${id}/`) })
@@ -75,7 +77,7 @@ export function InvoiceDetail() {
       <PageHeader title={s.number} description={<span className="flex flex-wrap items-center gap-2">{dateTime(s.sold_at)} · {s.customer_display} <PayBadge status={s.payment_status} /></span>}
         actions={<>
           {live && Number(s.balance) > 0 && <Button onClick={() => setPaying(true)}><Wallet /> Record payment</Button>}
-          {live && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel sale</Button>}
+          {live && owner && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel sale</Button>}
         </>} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="grid content-start gap-4">
@@ -89,8 +91,10 @@ export function InvoiceDetail() {
             <p className="flex justify-between"><span>Paid</span><span>{money(s.amount_paid)}</span></p>
             <p className="flex justify-between"><span>Balance</span><b>{money(s.balance)}</b></p>
             {s.due_date && <p className="flex justify-between text-muted-foreground"><span>Due</span><span>{date(s.due_date)}</span></p>}
+            {s.profit !== undefined && <>
             <p className="mt-2 flex justify-between border-t pt-2 text-muted-foreground"><span>Cost of parts</span><span>{money(s.cost_total)}</span></p>
             <p className="flex justify-between"><span>Profit</span><b className="text-emerald-700">{money(s.profit)}</b></p>
+            </>}
           </section>
           {s.receipts.length > 0 && (
             <section className="surface p-4">

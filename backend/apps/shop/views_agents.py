@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.audit import audit
-from apps.core.permissions import IsAdmin
+from .permissions import IsShop
 
 from . import agents
 from .models import AgentLoad, AgentPayout, ShopAgent, ShopSale, ShopSettings
@@ -58,7 +58,9 @@ class ShopAgentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
     """Field agents. POST/PATCH take full_name, email, phone, password (to set a new one), commission_rate,
     can_discount, max_discount_percent, notes, is_active."""
 
-    permission_classes = [IsAdmin]
+    owner_only_actions = {"create", "partial_update", "pay", "payouts"}
+
+    permission_classes = [IsShop]
     serializer_class = AgentSerializer
     http_method_names = ["get", "post", "patch"]
     filter_backends = []
@@ -194,7 +196,9 @@ class AgentLoadViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
     """Stock given to agents. ?agent=, ?status=out|submitted|closed|cancelled|open, ?flagged=1.
     POST {agent_id, lines:[{item_id, quantity}], notes?}."""
 
-    permission_classes = [IsAdmin]
+    owner_only_actions = {"cancel"}
+
+    permission_classes = [IsShop]
     filter_backends = []
 
     def get_queryset(self):

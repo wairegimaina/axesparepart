@@ -32,7 +32,10 @@ function readCookie(name: string) {
 let csrfReady: Promise<void> | null = null
 function ensureCsrf() {
   if (readCookie('csrftoken')) return Promise.resolve()
-  csrfReady ??= fetch('/api/auth/csrf/', { credentials: 'same-origin' }).then(() => undefined)
+  // If this fails (no signal, server restarting) the next write tries again instead of failing forever.
+  csrfReady ??= fetch('/api/auth/csrf/', { credentials: 'same-origin' })
+    .then(() => undefined)
+    .finally(() => { if (!readCookie('csrftoken')) csrfReady = null })
   return csrfReady
 }
 

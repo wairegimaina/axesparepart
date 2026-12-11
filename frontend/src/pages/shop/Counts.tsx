@@ -14,6 +14,7 @@ import { dateTime } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
 import type { ShopItem, StockCount } from '@/lib/shop'
 import { cn } from '@/lib/utils'
+import { useShopOwner } from '@/hooks/useShopOwner'
 
 export function CountList() {
   const navigate = useNavigate()
@@ -69,6 +70,7 @@ function beep(ok: boolean) {
 }
 
 export function CountDetail() {
+  const owner = useShopOwner()
   const { id } = useParams()
   const qc = useQueryClient()
   const key = ['shop', 'count', id]
@@ -122,7 +124,7 @@ export function CountDetail() {
         description={`${c.status_display} · ${lines.length} part${lines.length === 1 ? '' : 's'}, ${pieces} piece${pieces === 1 ? '' : 's'} counted${c.applied_at ? ` · applied ${dateTime(c.applied_at)}` : ''}`}
         actions={open ? <>
           <Button variant="ghost" disabled={busy} onClick={() => window.confirm('Cancel this count? Stock stays as it is.') && run(async () => update(await post<StockCount>(`/shop/counts/${id}/cancel/`)))}><X /> Cancel count</Button>
-          <Button disabled={busy || !lines.length} onClick={() => {
+          {owner ? <Button disabled={busy || !lines.length} onClick={() => {
             if (!window.confirm(`Set stock to the counted numbers for ${lines.length} part${lines.length === 1 ? '' : 's'}? ${diffs.length} will change.`)) return
             run(async () => {
               update(await post<StockCount>(`/shop/counts/${id}/apply/`))
@@ -130,7 +132,7 @@ export function CountDetail() {
               qc.invalidateQueries({ queryKey: ['shop', 'summary'] })
               toast.success('Stock updated')
             })
-          }}><Check /> Apply count</Button>
+          }}><Check /> Apply count</Button> : <span className="self-center text-sm text-muted-foreground">The owner applies the count.</span>}
         </> : undefined}
       />
 

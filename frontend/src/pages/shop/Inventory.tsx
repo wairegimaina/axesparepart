@@ -15,6 +15,7 @@ import { money } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
 import type { ShopItem, ShopSummary } from '@/lib/shop'
 import { cn } from '@/lib/utils'
+import { useShopOwner } from '@/hooks/useShopOwner'
 
 const FILTERS = [
   { key: 'active', label: 'All parts' },
@@ -23,6 +24,7 @@ const FILTERS = [
 ] as const
 
 export default function Inventory() {
+  const owner = useShopOwner()
   const [params, setParams] = useSearchParams()
   const filter = params.get('filter') ?? 'active'
   const search = params.get('search') ?? ''
@@ -62,7 +64,7 @@ export default function Inventory() {
         description="Scan a barcode any time to open that part."
         actions={<>
           <Button variant="outline" render={<Link to="/shop/counts" />}><ClipboardList /> Stock count</Button>
-          <Button variant="outline" render={<Link to="/shop/inventory/import" />}><FileSpreadsheet /> Import / export</Button>
+          {owner && <Button variant="outline" render={<Link to="/shop/inventory/import" />}><FileSpreadsheet /> Import / export</Button>}
           <Button render={<Link to="/shop/inventory/new" />}><Plus /> Add part</Button>
         </>}
       />
@@ -161,7 +163,7 @@ export default function Inventory() {
           action={search ? <Button render={<Link to={`/shop/inventory/new?name=${encodeURIComponent(search)}`} />}><Plus /> Add "{search}"</Button> : undefined} />
       ) : (
         <EmptyState title="No parts yet" description="Add your first part, scan a barcode, or import your stock from Excel."
-          action={<div className="flex gap-2"><Button render={<Link to="/shop/inventory/new" />}><Plus /> Add part</Button><Button variant="outline" render={<Link to="/shop/inventory/import" />}>Import from Excel</Button></div>} />
+          action={<div className="flex gap-2"><Button render={<Link to="/shop/inventory/new" />}><Plus /> Add part</Button>{owner && <Button variant="outline" render={<Link to="/shop/inventory/import" />}>Import from Excel</Button>}</div>} />
       )}
       {list.data && <Pager page={page} count={list.data.count} onPage={(p) => set({ page: String(p) })} />}
       {scan.dialog}

@@ -16,7 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.core.audit import audit
-from apps.core.permissions import IsAdmin
+from .permissions import HideProfitFromStaff, IsShop  # noqa: F401
 
 from . import documents, sales
 from .models import ShopCustomer, ShopQuotation, ShopReceipt, ShopSale
@@ -79,7 +79,9 @@ def with_balance(qs):
 class ShopCustomerViewSet(viewsets.ModelViewSet):
     """?search=, ?owing=1, ?status=active|archived|all."""
 
-    permission_classes = [IsAdmin]
+    owner_only_actions = {"destroy"}
+
+    permission_classes = [IsShop]
     serializer_class = ShopCustomerSerializer
     http_method_names = ["get", "post", "patch", "delete"]
     filter_backends = []
@@ -236,7 +238,7 @@ class SaleDetailSerializer(SaleListSerializer):
         return obj.cancelled_by.full_name if obj.cancelled_by_id else ""
 
 
-class ShopSaleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
+class ShopSaleViewSet(HideProfitFromStaff, mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
     """
     Sales / invoices. ?search= (number, customer), ?status=unpaid|part_paid|paid|overdue|owing|cancelled,
     ?customer=<id>, ?from=&to= (dates).
@@ -244,7 +246,9 @@ class ShopSaleViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
     discount?, notes?, payment?: {method, amount, reference?, tendered?}}
     """
 
-    permission_classes = [IsAdmin]
+    owner_only_actions = {"cancel"}
+
+    permission_classes = [IsShop]
     filter_backends = []
 
     def get_queryset(self):
@@ -338,7 +342,9 @@ class ReceiptDetailSerializer(ReceiptSerializer):
 class ShopReceiptViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     """Money received. ?search=, ?method=, ?from=&to=, ?voided=1."""
 
-    permission_classes = [IsAdmin]
+    owner_only_actions = {"void"}
+
+    permission_classes = [IsShop]
     filter_backends = []
 
     def get_queryset(self):
@@ -401,7 +407,7 @@ class QuotationDetailSerializer(QuotationListSerializer):
 class ShopQuotationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
     """?search=, ?status=open|accepted|declined|converted|expired. Edit with PATCH while open."""
 
-    permission_classes = [IsAdmin]
+    permission_classes = [IsShop]
     filter_backends = []
     http_method_names = ["get", "post", "patch"]
 

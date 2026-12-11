@@ -17,6 +17,7 @@ import type { Paginated } from '@/lib/types'
 import type { LoadDetail as Load, LoadRow, ShopAgent, ShopItem } from '@/lib/shop'
 import { cn } from '@/lib/utils'
 import { LoadBadge } from './Agents'
+import { useShopOwner } from '@/hooks/useShopOwner'
 
 export function LoadList() {
   const navigate = useNavigate()
@@ -170,6 +171,7 @@ export function NewLoad() {
 }
 
 export function LoadDetail() {
+  const owner = useShopOwner()
   const { id } = useParams()
   const qc = useQueryClient()
   const load = useQuery({ queryKey: ['shop', 'load', id], queryFn: () => get<Load>(`/shop/loads/${id}/`), refetchInterval: 60_000 })
@@ -190,7 +192,7 @@ export function LoadDetail() {
         actions={<>
           {open && <Button onClick={() => setChecking(true)}>Check in</Button>}
           {l.status === 'out' && <Button variant="outline" onClick={() => setAdding(true)}><PackagePlus /> Add stock</Button>}
-          {open && !sold.length && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel</Button>}
+          {open && owner && !sold.length && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel</Button>}
         </>} />
       {l.status === 'submitted' && (
         <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">

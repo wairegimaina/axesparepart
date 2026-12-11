@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { useMe } from '@/hooks/useAuth'
 import { useInstallApp } from '@/lib/installApp'
-import { LIVE_PHASE, SHOP_SECTIONS } from './sections'
+import { LIVE_PHASE, sectionsFor } from './sections'
 
 export default function ShopHome() {
   const { data: me } = useMe()
@@ -13,7 +13,7 @@ export default function ShopHome() {
       <PageHeader title="My Shop" description={`Welcome${me?.full_name ? `, ${me.full_name.split(' ')[0]}` : ''}. Everything for running the shop counter.`} />
       <InstallCard />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {SHOP_SECTIONS.map((s) => (
+        {sectionsFor(me).map((s) => (
           <Link key={s.to} to={s.to} className="group flex gap-3 rounded-xl border bg-card p-4 transition hover:border-primary/50 hover:shadow-sm">
             <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
               <s.icon className="size-5" />
