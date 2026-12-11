@@ -153,7 +153,7 @@ export function CustomerDetail() {
         <StatCard label="Owes now" value={money(c.balance)} tone={owes > 0 ? 'warn' : undefined} />
         <StatCard label="Credit limit" value={Number(c.credit_limit) ? money(c.credit_limit) : 'Cash only'} hint={Number(c.credit_limit) ? `${money(Math.max(Number(c.credit_limit) - owes, 0))} left · ${c.payment_terms_days} days to pay` : undefined} />
       </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_320px]">
         <section className="surface p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">Statement</h2>
@@ -172,7 +172,7 @@ export function CustomerDetail() {
                   {st.data.entries.map((e) => (
                     <TableRow key={`${e.kind}${e.id}`}>
                       <TableCell className="text-sm">{date(e.date)}</TableCell>
-                      <TableCell><Link to={e.kind === 'sale' ? `/shop/invoices/${e.id}` : `/shop/receipts/${e.id}`} className="font-mono text-sm text-primary hover:underline">{e.number}</Link><span className="block text-xs text-muted-foreground">{e.description}</span></TableCell>
+                      <TableCell className="min-w-40 whitespace-normal"><Link to={e.kind === 'sale' ? `/shop/invoices/${e.id}` : `/shop/receipts/${e.id}`} className="font-mono text-sm text-primary hover:underline">{e.number}</Link><span className="block text-xs text-muted-foreground">{e.description}</span></TableCell>
                       <TableCell className="text-right tabular-nums">{Number(e.debit) ? money(e.debit) : ''}</TableCell>
                       <TableCell className="text-right tabular-nums text-emerald-700">{Number(e.credit) ? money(e.credit) : ''}</TableCell>
                       <TableCell className="text-right font-medium tabular-nums">{money(e.balance)}</TableCell>

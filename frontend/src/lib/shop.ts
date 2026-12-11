@@ -44,7 +44,7 @@ export interface ShopItem {
   updated_at: string
 }
 
-export type MovementReason = 'opening' | 'received' | 'sold' | 'returned' | 'damaged' | 'count' | 'correction'
+export type MovementReason = 'opening' | 'received' | 'sold' | 'returned' | 'damaged' | 'count' | 'correction' | 'cancelled' | 'unreceived'
 
 export interface ShopMovement {
   id: number
@@ -265,4 +265,65 @@ export function waNumber(phone: string) {
 export function whatsappLink(phone: string, text: string) {
   const n = waNumber(phone)
   return `https://wa.me/${n}?text=${encodeURIComponent(text)}`
+}
+
+// ---------- buying ----------
+
+export interface ShopSupplier {
+  id: number
+  name: string
+  contact_person: string
+  phone: string
+  email: string
+  address: string
+  kra_pin: string
+  payment_terms_days: number
+  notes: string
+  is_active: boolean
+  balance: string
+  created_at: string
+}
+
+export interface PurchaseRow {
+  id: number
+  number: string
+  supplier_id: number
+  supplier_name: string
+  supplier_ref: string
+  status: 'completed' | 'cancelled'
+  received_on: string
+  total: string
+  amount_paid: string
+  balance: string
+  payment_status: PayStatus
+  due_date: string | null
+  item_count: number
+}
+
+export interface PurchaseDetail extends PurchaseRow {
+  notes: string
+  lines: { id: number; item_id: number; code: string; name: string; brand: string; part_number: string; location: string; scan_code: string; quantity: number; unit_cost: string; line_total: string; selling_price: string; in_stock: number }[]
+  payments: { id: number; number: string; amount: string; method: string; reference: string; paid_at: string; voided: boolean }[]
+  received_by_name: string
+  created_at: string
+  cancelled_at: string | null
+  cancelled_by_name: string
+  cancel_reason: string
+}
+
+export interface SupplierPaymentRow {
+  id: number
+  number: string
+  supplier_id: number
+  supplier_name: string
+  amount: string
+  method: PaymentMethod
+  method_display: string
+  reference: string
+  note: string
+  paid_at: string
+  paid_by_name: string
+  voided_at: string | null
+  void_reason: string
+  applied_to: { purchase_id: number; number: string; amount: string }[]
 }

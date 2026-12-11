@@ -17,6 +17,7 @@ from apps.orders import views as orders
 from apps.payments import views as payments
 from apps.reports import views as reports
 from apps.shop import views as shop
+from apps.shop import views_buying as shop_buying
 from apps.shop import views_sales as shop_sales
 from apps.suppliers import views as suppliers
 from apps.support import views as support
@@ -56,6 +57,9 @@ shop_api.register("customers", shop_sales.ShopCustomerViewSet, basename="shop-cu
 shop_api.register("sales", shop_sales.ShopSaleViewSet, basename="shop-sale")
 shop_api.register("receipts", shop_sales.ShopReceiptViewSet, basename="shop-receipt")
 shop_api.register("quotations", shop_sales.ShopQuotationViewSet, basename="shop-quotation")
+shop_api.register("suppliers", shop_buying.ShopSupplierViewSet, basename="shop-supplier")
+shop_api.register("purchases", shop_buying.ShopPurchaseViewSet, basename="shop-purchase")
+shop_api.register("supplier-payments", shop_buying.ShopSupplierPaymentViewSet, basename="shop-supplier-payment")
 
 shop_urls = [
     path("settings/", shop.ShopSettingsView.as_view()),

@@ -156,6 +156,7 @@ class ShopStockMovement(models.Model):
         COUNT = "count", "Stock count"
         CORRECTION = "correction", "Correction"
         CANCELLED = "cancelled", "Sale cancelled"
+        UNRECEIVED = "unreceived", "Delivery cancelled"
 
     item = models.ForeignKey(ShopItem, on_delete=models.CASCADE, related_name="movements")
     change = models.IntegerField()
@@ -394,6 +395,111 @@ class ShopQuotationLine(models.Model):
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=12, decimal_places=2)
     line_total = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+
+
+class ShopSupplier(TimeStampedModel):
+    """A business the shop buys parts from."""
+
+    name = models.CharField(max_length=150)
+    contact_person = models.CharField(max_length=150, blank=True)
+    phone = models.CharField(max_length=20, blank=True)
+    email = models.EmailField(blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    kra_pin = models.CharField("KRA PIN", max_length=20, blank=True)
+    payment_terms_days = models.PositiveSmallIntegerField(default=30, help_text="Days we get to pay their bills.")
+    notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self):
+        return self.name
+
+
+class ShopPurchase(TimeStampedModel):
+    """Stock received from a supplier, which is also their bill to us."""
+
+    class Status(models.TextChoices):
+        COMPLETED = "completed", "Received"
+        CANCELLED = "cancelled", "Cancelled"
+
+    number = models.CharField(max_length=20, unique=True)
+    supplier = models.ForeignKey(ShopSupplier, on_delete=models.PROTECT, related_name="purchases")
+    supplier_ref = models.CharField(max_length=60, blank=True, help_text="Their invoice or delivery note number.")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.COMPLETED, db_index=True)
+    received_on = models.DateField(default=timezone.localdate, db_index=True)
+    total = models.DecimalField(max_digits=12, decimal_places=2)
+    amount_paid = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    due_date = models.DateField(null=True, blank=True)
+    notes = models.CharField(max_length=500, blank=True)
+    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    cancel_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-received_on", "-id"]
+
+    def __str__(self):
+        return self.number
+
+    @property
+    def balance(self) -> Decimal:
+        return Decimal("0") if self.status == self.Status.CANCELLED else max(self.total - self.amount_paid, Decimal("0"))
+
+    @property
+    def payment_status(self) -> str:
+        if self.status == self.Status.CANCELLED:
+            return "cancelled"
+        if self.amount_paid >= self.total:
+            return "paid"
+        if self.due_date and self.due_date < timezone.localdate():
+            return "overdue"
+        return "part_paid" if self.amount_paid > 0 else "unpaid"
+
+
+class ShopPurchaseLine(models.Model):
+    purchase = models.ForeignKey(ShopPurchase, on_delete=models.CASCADE, related_name="lines")
+    item = models.ForeignKey(ShopItem, on_delete=models.PROTECT, related_name="purchase_lines")
+    quantity = models.PositiveIntegerField()
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2)
+    line_total = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+
+
+class ShopSupplierPayment(models.Model):
+    """Money we paid a supplier. Clears their bills, oldest first, unless it's for one bill."""
+
+    number = models.CharField(max_length=20, unique=True)
+    supplier = models.ForeignKey(ShopSupplier, on_delete=models.PROTECT, related_name="payments")
+    amount = models.DecimalField(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))])
+    method = models.CharField(max_length=10, choices=PaymentMethod.choices)
+    reference = models.CharField(max_length=80, blank=True)
+    note = models.CharField(max_length=255, blank=True)
+    paid_at = models.DateTimeField(default=timezone.now, db_index=True)
+    paid_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    void_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-paid_at", "-id"]
+
+    def __str__(self):
+        return self.number
+
+
+class ShopSupplierPaymentAllocation(models.Model):
+    payment = models.ForeignKey(ShopSupplierPayment, on_delete=models.CASCADE, related_name="allocations")
+    purchase = models.ForeignKey(ShopPurchase, on_delete=models.PROTECT, related_name="allocations")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
 
     class Meta:
         ordering = ["id"]

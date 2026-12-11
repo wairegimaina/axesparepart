@@ -13,3 +13,9 @@ class ShopItemAdmin(admin.ModelAdmin):
 admin.site.register(ShopSettings)
 admin.site.register(StockCount)
 admin.site.register(ShopStockMovement)
+
+
+from .models import ShopCustomer, ShopPurchase, ShopReceipt, ShopSale, ShopSupplier, ShopSupplierPayment  # noqa: E402
+
+for _m in (ShopCustomer, ShopSale, ShopReceipt, ShopSupplier, ShopPurchase, ShopSupplierPayment):
+    admin.site.register(_m)

@@ -45,8 +45,8 @@ export function useListParams() {
 }
 
 /** Record money received against a sale or a customer's account. */
-export function PaymentDialog({ title, path, owed, onClose, onDone, children }: {
-  title: string; path: string; owed: number; onClose: () => void; onDone: () => void; children?: ReactNode
+export function PaymentDialog({ title, path, owed, onClose, onDone, children, paying = false }: {
+  title: string; path: string; owed: number; onClose: () => void; onDone: () => void; children?: ReactNode; paying?: boolean
 }) {
   const [p, setP] = useState(() => emptyPayment(String(owed)))
   const [note, setNote] = useState('')
@@ -56,9 +56,9 @@ export function PaymentDialog({ title, path, owed, onClose, onDone, children }: 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
-        <p className="text-sm">Owing: <b>{money(owed)}</b></p>
+        <p className="text-sm">{paying ? 'We owe' : 'Owing'}: <b>{money(owed)}</b></p>
         {children}
-        <PaymentFields value={p} onChange={setP} errors={errors} />
+        <PaymentFields value={p} onChange={setP} errors={errors} paying={paying} />
         <Input placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note" />
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

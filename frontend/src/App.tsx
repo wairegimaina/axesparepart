@@ -77,6 +77,11 @@ const ShopQuoteEditor = lazy(() => import('@/pages/shop/Quotes').then((m) => ({ 
 const ShopQuoteDetail = lazy(() => import('@/pages/shop/Quotes').then((m) => ({ default: m.QuoteDetail })))
 const ShopCustomerList = lazy(() => import('@/pages/shop/Customers').then((m) => ({ default: m.CustomerList })))
 const ShopCustomerDetail = lazy(() => import('@/pages/shop/Customers').then((m) => ({ default: m.CustomerDetail })))
+const ShopPurchaseList = lazy(() => import('@/pages/shop/Purchases').then((m) => ({ default: m.PurchaseList })))
+const ShopReceiveStock = lazy(() => import('@/pages/shop/Purchases').then((m) => ({ default: m.ReceiveStock })))
+const ShopPurchaseDetail = lazy(() => import('@/pages/shop/Purchases').then((m) => ({ default: m.PurchaseDetail })))
+const ShopSupplierList = lazy(() => import('@/pages/shop/Suppliers').then((m) => ({ default: m.SupplierList })))
+const ShopSupplierDetail = lazy(() => import('@/pages/shop/Suppliers').then((m) => ({ default: m.SupplierDetail })))
 const SharedDoc = lazy(() => import('@/pages/public/SharedDoc'))
 
 function Root() {
@@ -187,6 +192,11 @@ const router = createBrowserRouter([
           { path: 'quotes/:id/edit', element: <ShopQuoteEditor /> },
           { path: 'customers', element: <ShopCustomerList /> },
           { path: 'customers/:id', element: <ShopCustomerDetail /> },
+          { path: 'purchases', element: <ShopPurchaseList /> },
+          { path: 'purchases/new', element: <ShopReceiveStock /> },
+          { path: 'purchases/:id', element: <ShopPurchaseDetail /> },
+          { path: 'suppliers', element: <ShopSupplierList /> },
+          { path: 'suppliers/:id', element: <ShopSupplierDetail /> },
           ...SHOP_SECTIONS.filter((s) => s.phase > LIVE_PHASE)
             .map((s) => ({ path: s.to.slice('/shop/'.length), element: <ComingSoon title={s.label} description={s.description} /> })),
           { path: 'notifications', element: <Notifications /> },
