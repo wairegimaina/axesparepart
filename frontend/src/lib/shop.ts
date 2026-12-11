@@ -170,6 +170,9 @@ export interface ShopDoc {
   account_balance?: string | null
   note?: string
   notes?: string
+  total_before_returns?: string
+  returned?: string
+  returns?: { number: string; date: string; value: string; refund: string | null; refund_method: string; items: string[] }[]
   served_by: string
   shop: { name: string; phone: string; email: string; address: string; kra_pin: string; payment_details: string; footer: string; receipt_width: 58 | 80 }
 }
@@ -190,6 +193,23 @@ export interface SaleRow {
   sold_by_name: string
 }
 
+export interface ReturnRow {
+  id: number
+  number: string
+  returned_at: string
+  value: string
+  cost_back?: string
+  refund_amount: string
+  refund_method: string
+  refund_reference: string
+  reason: string
+  returned_by_name: string
+  lines: { description: string; quantity: number; restock: boolean; value: string }[]
+  sale_id?: number
+  sale_number?: string
+  customer_display?: string
+}
+
 export interface SaleDetail extends SaleRow {
   subtotal: string
   discount: string
@@ -197,7 +217,10 @@ export interface SaleDetail extends SaleRow {
   profit: string
   notes: string
   token: string
-  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; list_price: string; unit_price: string; unit_cost: string; line_total: string }[]
+  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; list_price: string; unit_price: string; unit_cost: string; line_total: string; returned_quantity: number }[]
+  returned_total: string
+  returns: ReturnRow[]
+  agent_open: boolean
   receipts: { id: number; number: string; received_at: string; method: string; reference: string; amount: string; voided: boolean }[]
   document: ShopDoc
   quotation_number: string | null

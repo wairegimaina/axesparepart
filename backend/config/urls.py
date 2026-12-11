@@ -58,6 +58,7 @@ shop_api.register("counts", shop.StockCountViewSet, basename="shop-count")
 shop_api.register("customers", shop_sales.ShopCustomerViewSet, basename="shop-customer")
 shop_api.register("sales", shop_sales.ShopSaleViewSet, basename="shop-sale")
 shop_api.register("receipts", shop_sales.ShopReceiptViewSet, basename="shop-receipt")
+shop_api.register("returns", shop_sales.ShopReturnViewSet, basename="shop-return")
 shop_api.register("quotations", shop_sales.ShopQuotationViewSet, basename="shop-quotation")
 shop_api.register("suppliers", shop_buying.ShopSupplierViewSet, basename="shop-supplier")
 shop_api.register("purchases", shop_buying.ShopPurchaseViewSet, basename="shop-purchase")
@@ -66,6 +67,7 @@ shop_api.register("agents", shop_agents.ShopAgentViewSet, basename="shop-agent")
 shop_api.register("loads", shop_agents.AgentLoadViewSet, basename="shop-load")
 shop_api.register("expenses", shop_reports.ShopExpenseViewSet, basename="shop-expense")
 shop_api.register("staff", shop_reports.ShopStaffViewSet, basename="shop-staff")
+shop_api.register("cashups", shop_reports.CashUpViewSet, basename="shop-cashup")
 
 shop_urls = [
     path("settings/", shop.ShopSettingsView.as_view()),

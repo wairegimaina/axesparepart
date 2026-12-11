@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Ban, Plus, Wallet } from 'lucide-react'
+import { ArrowLeft, Ban, Plus, Undo2, Wallet } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { EmptyState, Loading, PageHeader, Pager } from '@/components/common'
 import { A4Document, DocActions } from '@/components/shop/DocPaper'
+import { ReturnDialog } from '@/components/shop/ReturnDialog'
 import { FilterTabs, PayBadge, PaymentDialog, ReasonDialog, useListParams } from '@/components/shop/ShopBits'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -66,18 +67,21 @@ export function InvoiceDetail() {
   const sale = useQuery({ queryKey: ['shop', 'sale', id], queryFn: () => get<SaleDetail>(`/shop/sales/${id}/`) })
   const [paying, setPaying] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [returning, setReturning] = useState(false)
   if (sale.isLoading) return <Loading />
   const s = sale.data
   if (!s) return <p className="text-sm text-muted-foreground">Sale not found.</p>
   const refresh = () => qc.invalidateQueries({ queryKey: ['shop'] })
   const live = s.status === 'completed'
+  const canReturn = live && !s.agent_open && s.lines.some((l) => l.quantity > l.returned_quantity)
   return (
     <>
       <Link to="/shop/invoices" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Sales</Link>
       <PageHeader title={s.number} description={<span className="flex flex-wrap items-center gap-2">{dateTime(s.sold_at)} · {s.customer_display} <PayBadge status={s.payment_status} /></span>}
         actions={<>
           {live && Number(s.balance) > 0 && <Button onClick={() => setPaying(true)}><Wallet /> Record payment</Button>}
-          {live && owner && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel sale</Button>}
+          {canReturn && <Button variant="outline" onClick={() => setReturning(true)}><Undo2 /> Return parts</Button>}
+          {live && owner && !s.returns.length && <Button variant="ghost" onClick={() => setCancelling(true)}><Ban /> Cancel sale</Button>}
         </>} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="grid content-start gap-4">
@@ -87,6 +91,10 @@ export function InvoiceDetail() {
         <aside className="grid content-start gap-4 text-sm">
           <section className="grid gap-1 surface p-4">
             <h2 className="mb-1 font-semibold">Money</h2>
+            {Number(s.returned_total) > 0 && <>
+              <p className="flex justify-between text-muted-foreground"><span>Sold for</span><span>{money(Number(s.total) + Number(s.returned_total))}</span></p>
+              <p className="flex justify-between text-muted-foreground"><span>Returned</span><span>− {money(s.returned_total)}</span></p>
+            </>}
             <p className="flex justify-between"><span>Total</span><b>{money(s.total)}</b></p>
             <p className="flex justify-between"><span>Paid</span><span>{money(s.amount_paid)}</span></p>
             <p className="flex justify-between"><span>Balance</span><b>{money(s.balance)}</b></p>
@@ -111,6 +119,22 @@ export function InvoiceDetail() {
               </ul>
             </section>
           )}
+          {s.returns.length > 0 && (
+            <section className="surface p-4">
+              <h2 className="mb-2 font-semibold">Returns</h2>
+              <ul className="divide-y">
+                {s.returns.map((r) => (
+                  <li key={r.id} className="grid gap-0.5 py-2">
+                    <span className="flex justify-between"><b>{r.number}</b><span className="tabular-nums">− {money(r.value)}</span></span>
+                    {r.lines.map((l, i) => <span key={i} className="text-xs">{l.quantity} × {l.description}{!l.restock && <span className="text-amber-700"> (damaged)</span>}</span>)}
+                    {Number(r.refund_amount) > 0 && <span className="text-xs">Paid back {money(r.refund_amount)} by {r.refund_method}{r.refund_reference && ` ${r.refund_reference}`}</span>}
+                    <span className="text-xs text-muted-foreground">{r.reason} · {r.returned_by_name} · {dateTime(r.returned_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {s.agent_open && live && <p className="text-xs text-muted-foreground">Sold by an agent who isn't checked in yet. Parts can be returned after check-in.</p>}
           <section className="grid gap-1 surface p-4 text-muted-foreground">
             {s.sold_by_name && <p>Sold by {s.sold_by_name}</p>}
             {s.quotation_number && <p>From quotation {s.quotation_number}</p>}
@@ -120,6 +144,7 @@ export function InvoiceDetail() {
         </aside>
       </div>
       {paying && <PaymentDialog title={`Payment for ${s.number}`} path={`/shop/sales/${s.id}/pay/`} owed={Number(s.balance)} onClose={() => setPaying(false)} onDone={refresh} />}
+      {returning && <ReturnDialog sale={s} onClose={() => setReturning(false)} onDone={refresh} />}
       {cancelling && <ReasonDialog title={`Cancel ${s.number}?`} action="Cancel sale"
         text={Number(s.amount_paid) > 0 ? 'This sale has payments. Void its receipts first (open each payment and void it), then cancel.' : 'The parts go back into stock. The number stays, marked cancelled.'}
         onClose={() => setCancelling(false)} onConfirm={async (reason) => { await post(`/shop/sales/${s.id}/cancel/`, { reason }); refresh() }} />}

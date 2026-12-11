@@ -56,7 +56,20 @@ def sale_doc(sale: ShopSale) -> dict:
                       "change": str(a.receipt.change) if a.receipt.change is not None and len(receipts) == 1 else None}
                      for a in receipts],
         "notes": sale.notes, "served_by": sale.sold_by.full_name if sale.sold_by_id else "",
-        "shop": _shop(),
+        "shop": _shop(), **_returns(sale),
+    }
+
+
+def _returns(sale: ShopSale) -> dict:
+    if not sale.returned_total:
+        return {}
+    rets = list(sale.returns.prefetch_related("lines__sale_line"))
+    return {
+        "total_before_returns": str(sale.total + sale.returned_total), "returned": str(sale.returned_total),
+        "returns": [{"number": r.number, "date": r.returned_at, "value": str(r.value),
+                     "refund": str(r.refund_amount) if r.refund_amount else None,
+                     "refund_method": r.get_refund_method_display() if r.refund_method else "",
+                     "items": [f"{ln.quantity} × {ln.sale_line.description}" for ln in r.lines.all()]} for r in rets],
     }
 
 

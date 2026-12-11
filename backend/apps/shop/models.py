@@ -268,6 +268,8 @@ class ShopSale(TimeStampedModel):
                              help_text="Sold by a field agent from this load of stock.")
     client_ref = models.CharField(max_length=40, null=True, blank=True, unique=True,
                                   help_text="Id from the agent's phone, so a sale sent twice is only saved once.")
+    returned_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"),
+                                         help_text="Value of parts brought back. Already taken off total.")
 
     class Meta:
         ordering = ["-sold_at", "-id"]
@@ -310,6 +312,7 @@ class ShopSaleLine(models.Model):
     unit_price = models.DecimalField(max_digits=12, decimal_places=2, help_text="What was charged.")
     unit_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     line_total = models.DecimalField(max_digits=12, decimal_places=2)
+    returned_quantity = models.PositiveIntegerField(default=0)
 
     class Meta:
         ordering = ["id"]
@@ -647,3 +650,63 @@ class ShopExpense(TimeStampedModel):
 
     def __str__(self):
         return f"{self.spent_on} {self.description} {self.amount}"
+
+
+class ShopReturn(models.Model):
+    """Parts a customer brought back from a sale (a credit note). Takes the value off the sale; money
+    already paid beyond the new total is paid back (the refund)."""
+
+    number = models.CharField(max_length=20, unique=True)
+    sale = models.ForeignKey(ShopSale, on_delete=models.PROTECT, related_name="returns")
+    customer = models.ForeignKey(ShopCustomer, null=True, blank=True, on_delete=models.PROTECT, related_name="returns")
+    value = models.DecimalField(max_digits=12, decimal_places=2, help_text="Taken off the sale (after its discount).")
+    cost_back = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), help_text="Cost of parts put back on the shelf.")
+    refund_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    refund_method = models.CharField(max_length=10, choices=PaymentMethod.choices, blank=True)
+    refund_reference = models.CharField(max_length=80, blank=True)
+    reason = models.CharField(max_length=255)
+    returned_at = models.DateTimeField(default=timezone.now, db_index=True)
+    returned_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-returned_at", "-id"]
+
+    def __str__(self):
+        return self.number
+
+
+class ShopReturnLine(models.Model):
+    ret = models.ForeignKey(ShopReturn, on_delete=models.CASCADE, related_name="lines")
+    sale_line = models.ForeignKey(ShopSaleLine, on_delete=models.PROTECT, related_name="return_lines")
+    quantity = models.PositiveIntegerField()
+    restock = models.BooleanField(default=True, help_text="Back on the shelf. False when damaged and thrown away.")
+    value = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+
+
+class CashUp(models.Model):
+    """End of day at the counter: the cash that should be there against the cash counted."""
+
+    day = models.DateField(unique=True)
+    opening = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), help_text="Cash in the till at the start of the day.")
+    cash_in = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    cash_out = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    expected = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    counted = models.DecimalField(max_digits=12, decimal_places=2)
+    difference = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), help_text="Counted minus expected: below 0 is short.")
+    taken_out = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), help_text="Banked or taken by the owner after counting.")
+    mpesa_expected = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    mpesa_checked = models.BooleanField(default=False, help_text="M-Pesa statement matches.")
+    breakdown = models.JSONField(default=dict)
+    note = models.CharField(max_length=500, blank=True)
+    closed_at = models.DateTimeField(default=timezone.now)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-day"]
+
+    @property
+    def left_in_till(self) -> Decimal:
+        return self.counted - self.taken_out

@@ -6,7 +6,10 @@ Notes
 - Revenue is what customers were charged (after discounts), on completed sales made in the period.
   A sale-wide discount is shared across its lines by value, so per-part figures add up.
 - Cost is what the parts cost when sold (kept on each sale line).
-- Net profit = gross profit - expenses - agent commission - agent shortages (all in the period).
+- Returns come off the sale they belong to (its total and, for parts put back on the shelf, its cost),
+  so revenue and profit are what was kept. Refunds paid back come off money in, on the day paid.
+- Net profit = gross profit - expenses - agent commission - agent shortages, plus/minus counter cash
+  over/short from the end-of-day cash-ups (all in the period).
 """
 
 from collections import defaultdict
@@ -17,7 +20,8 @@ from django.db.models import Count, F, Max, Q, Sum
 from django.utils import timezone
 
 from .models import (
-    AgentLoad, ShopCustomer, ShopExpense, ShopItem, ShopPurchase, ShopReceipt, ShopSale, ShopSaleLine,
+    AgentLoad, CashUp, ShopCustomer, ShopExpense, ShopItem, ShopPurchase, ShopReceipt, ShopReturn, ShopReturnLine, ShopSale,
+    ShopSaleLine,
 )
 
 ZERO = Decimal("0")
@@ -47,6 +51,11 @@ def build(start: date, end: date) -> dict:
 
     receipts = ShopReceipt.objects.filter(voided_at__isnull=True, received_at__range=(t0, t1))
     money_in = {r["method"]: r["s"] for r in receipts.values("method").annotate(s=Sum("amount"))}
+    returns = ShopReturn.objects.filter(returned_at__range=(t0, t1))
+    refunds = {r["refund_method"]: r["s"] for r in returns.filter(refund_amount__gt=0).values("refund_method").annotate(s=Sum("refund_amount"))}
+    for k, v in refunds.items():
+        money_in[k] = money_in.get(k, ZERO) - v
+    ret_agg = returns.aggregate(n=Count("id"), v=Sum("value"))
 
     expenses = ShopExpense.objects.filter(spent_on__range=(start, end))
     exp_by_cat = {r["category"]: r["s"] for r in expenses.values("category").annotate(s=Sum("amount"))}
@@ -55,7 +64,8 @@ def build(start: date, end: date) -> dict:
     loads = AgentLoad.objects.filter(status=AgentLoad.Status.CLOSED, closed_at__range=(t0, t1))
     la = loads.aggregate(com=Sum("commission"), stock=Sum("stock_short_value"), cash=Sum("cash_short", filter=Q(cash_short__gt=0)))
     commission, short_stock, short_cash = la["com"] or ZERO, la["stock"] or ZERO, la["cash"] or ZERO
-    net = gross - exp_total - commission - short_stock - short_cash
+    till = CashUp.objects.filter(day__range=(start, end)).aggregate(s=Sum("difference"))["s"] or ZERO
+    net = gross - exp_total - commission - short_stock - short_cash + till
 
     # ----- now (not limited to the period) -----
     today = timezone.localdate()
@@ -78,6 +88,8 @@ def build(start: date, end: date) -> dict:
         d["sales"] += 1
     for r in receipts.only("received_at", "amount"):
         days[timezone.localtime(r.received_at).date()]["money_in"] += r.amount
+    for r in returns.filter(refund_amount__gt=0).only("returned_at", "refund_amount"):
+        days[timezone.localtime(r.returned_at).date()]["money_in"] -= r.refund_amount
     for e in expenses.only("spent_on", "amount"):
         days[e.spent_on]["expenses"] += e.amount
     daily = []
@@ -91,17 +103,22 @@ def build(start: date, end: date) -> dict:
     # ----- per part -----
     parts = defaultdict(lambda: {"qty": 0, "revenue": ZERO, "cost": ZERO})
     lines = ShopSaleLine.objects.filter(sale__in=sales).select_related("sale").only(
-        "item_id", "quantity", "line_total", "unit_cost", "description", "sale__total", "sale__subtotal")
+        "item_id", "quantity", "returned_quantity", "unit_price", "unit_cost", "description", "sale__discount", "sale__subtotal")
+    restocked = dict(ShopReturnLine.objects.filter(sale_line__sale__in=sales, restock=True)
+                     .values_list("sale_line").annotate(q=Sum("quantity")))
     for ln in lines:
-        share = (ln.sale.total / ln.sale.subtotal) if ln.sale.subtotal else Decimal(1)
+        kept = ln.quantity - ln.returned_quantity
+        share = (1 - ln.sale.discount / ln.sale.subtotal) if ln.sale.subtotal else Decimal(1)
         p = parts[ln.item_id]
-        p["qty"] += ln.quantity
-        p["revenue"] += ln.line_total * share
-        p["cost"] += ln.unit_cost * ln.quantity
+        p["qty"] += kept
+        p["revenue"] += ln.unit_price * kept * share
+        p["cost"] += ln.unit_cost * (ln.quantity - restocked.get(ln.id, 0))  # damaged returns stay a cost
     items = {i.id: i for i in ShopItem.objects.filter(id__in=[k for k in parts if k])}
     part_rows = []
     for item_id, p in parts.items():
         i = items.get(item_id)
+        if not p["qty"] and not p["cost"]:
+            continue  # everything came back
         part_rows.append({
             "item_id": item_id, "code": i.code if i else "", "name": i.name if i else "Not from stock (services, sourced parts)",
             "part_number": i.part_number if i else "", "quantity": p["qty"], "revenue": _q(p["revenue"]), "cost": _q(p["cost"]),
@@ -158,7 +175,8 @@ def build(start: date, end: date) -> dict:
             "sales_count": sales.count(), "revenue": _q(revenue), "discounts": _q(agg["disc"]), "cost": _q(cost),
             "gross_profit": _q(gross), "margin": _pct(gross, revenue), "agent_revenue": _q(agent_rev), "shop_revenue": _q(revenue - agent_rev),
             "expenses": _q(exp_total), "commission": _q(commission), "shortages": _q(short_stock + short_cash),
-            "net_profit": _q(net),
+            "till_difference": _q(till), "returns_count": ret_agg["n"], "returns_value": _q(ret_agg["v"]),
+            "refunds": _q(sum(refunds.values(), ZERO)), "net_profit": _q(net),
         },
         "money_in": {"by_method": {k: _q(v) for k, v in money_in.items()}, "total": _q(sum(money_in.values(), ZERO))},
         "expenses": [{"category": k, "label": labels.get(k, k), "amount": _q(v)} for k, v in sorted(exp_by_cat.items(), key=lambda kv: -kv[1])],
@@ -198,8 +216,10 @@ def to_excel(r: dict) -> bytes:
         ["Sales (number)", s["sales_count"]], ["Revenue", s["revenue"]], ["  of which by agents", s["agent_revenue"]],
         ["Discounts given", s["discounts"]], ["Cost of parts sold", s["cost"]], ["Gross profit", s["gross_profit"]],
         ["Gross margin %", s["margin"]], ["Expenses", s["expenses"]], ["Agent commission", s["commission"]],
-        ["Agent shortages", s["shortages"]], ["Net profit", s["net_profit"]], [],
-        ["Money in", r["money_in"]["total"]], *[[f"  {k}", v] for k, v in r["money_in"]["by_method"].items()], [],
+        ["Agent shortages", s["shortages"]], ["Counter cash over (+) / short (-)", s["till_difference"]],
+        ["Net profit", s["net_profit"]], [], ["Returns (number)", s["returns_count"]], ["Returns value", s["returns_value"]],
+        ["Refunds paid back", s["refunds"]], [],
+        ["Money in (after refunds)", r["money_in"]["total"]], *[[f"  {k}", v] for k, v in r["money_in"]["by_method"].items()], [],
         ["Customers owe (now)", n["customers_owe"]], ["  overdue", n["customers_overdue"]], ["We owe suppliers (now)", n["we_owe_suppliers"]],
         ["Stock value at cost (now)", n["stock_value_cost"]], ["Stock value at selling price (now)", n["stock_value_retail"]],
         ["Stock not yet paid for (now)", n["unpaid_stock"]],

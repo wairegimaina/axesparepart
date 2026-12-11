@@ -46,7 +46,7 @@ class IsShopOwner(IsShop):
         return is_owner(request.user)
 
 
-PROFIT_KEYS = {"profit", "cost_total", "unit_cost", "margin"}
+PROFIT_KEYS = {"profit", "cost_total", "unit_cost", "margin", "cost_back"}
 
 
 def hide_profit(data):

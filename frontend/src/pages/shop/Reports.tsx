@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 interface Report {
   from: string
   to: string
-  summary: Record<'revenue' | 'discounts' | 'cost' | 'gross_profit' | 'margin' | 'agent_revenue' | 'shop_revenue' | 'expenses' | 'commission' | 'shortages' | 'net_profit', string> & { sales_count: number }
+  summary: Record<'revenue' | 'discounts' | 'cost' | 'gross_profit' | 'margin' | 'agent_revenue' | 'shop_revenue' | 'expenses' | 'commission' | 'shortages' | 'till_difference' | 'returns_value' | 'refunds' | 'net_profit', string> & { sales_count: number; returns_count: number }
   money_in: { by_method: Record<string, string>; total: string }
   expenses: { category: string; label: string; amount: string }[]
   now: Record<'customers_owe' | 'customers_overdue' | 'we_owe_suppliers' | 'stock_value_cost' | 'stock_value_retail' | 'unpaid_stock', string> & { parts_in_stock: number; low_stock: number; agents_out: number }
@@ -137,18 +137,20 @@ function Overview({ r }: { r: Report }) {
       <div className="grid gap-6 lg:grid-cols-3">
         <section className="surface p-4 text-sm">
           <h2 className="mb-2 font-semibold">Profit and loss</h2>
-          <Line label="Sales" value={s.revenue} hint={Number(s.discounts) ? `after ${money(s.discounts)} discounts` : undefined} />
+          <Line label="Sales" value={s.revenue} hint={[Number(s.discounts) && `after ${money(s.discounts)} discounts`, s.returns_count && `${s.returns_count} return${s.returns_count === 1 ? '' : 's'} (${money(s.returns_value)}) taken off`].filter(Boolean).join(' · ') || undefined} />
           <Line label="Cost of parts sold" value={s.cost} minus />
           <Line label="Gross profit" value={s.gross_profit} strong />
           <Line label="Expenses" value={s.expenses} minus />
           <Line label="Agent commission" value={s.commission} minus />
           <Line label="Agent shortages" value={s.shortages} minus />
+          {Number(s.till_difference) !== 0 && <p className="flex justify-between gap-3 py-1"><span>Counter cash {Number(s.till_difference) < 0 ? 'short' : 'over'}</span><span className="tabular-nums">{Number(s.till_difference) < 0 ? '−' : '+'}{money(Math.abs(Number(s.till_difference)))}</span></p>}
           <p className={cn('mt-1 flex justify-between border-t-2 pt-2 text-base font-bold', net < 0 && 'text-destructive')}><span>Net profit</span><span className="tabular-nums">{money(s.net_profit)}</span></p>
         </section>
         <section className="surface p-4 text-sm">
           <h2 className="mb-2 font-semibold">Money in</h2>
           {Object.entries(r.money_in.by_method).length ? Object.entries(r.money_in.by_method).map(([k, v]) => <Line key={k} label={methodLabel[k] ?? k} value={v} />)
             : <p className="text-muted-foreground">No payments in this period.</p>}
+          {Number(s.refunds) > 0 && <p className="py-1 text-xs text-muted-foreground">After {money(s.refunds)} paid back on returns</p>}
           <Line label="Total" value={r.money_in.total} strong />
           <h2 className="mt-4 mb-2 font-semibold">Expenses</h2>
           {r.expenses.length ? r.expenses.map((e) => <Line key={e.category} label={e.label} value={e.amount} />) : <p className="text-muted-foreground">None recorded. <Link className="text-primary underline" to="/shop/expenses">Add expenses</Link></p>}

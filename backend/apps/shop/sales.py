@@ -9,6 +9,10 @@ Rules
 - A receipt is money received. It can pay one sale or, from the customer's page, several
   (oldest first). Voiding a receipt (a mistake) takes the money off the sales it paid.
 - A sale with payments can't be cancelled: void the payments first. Cancelling puts stock back.
+- A return (credit note) takes parts back from a sale: its value comes off the sale's total, so
+  what the customer owes and the profit reports follow. If they had paid more than the new
+  total, the difference is paid back (the refund). Damaged parts don't go back on the shelf,
+  and their cost stays on the sale as a loss.
 """
 
 from collections import defaultdict
@@ -24,7 +28,7 @@ from rest_framework.exceptions import ValidationError
 from . import services
 from .models import (
     DocumentCounter, ShopCustomer, ShopItem, ShopQuotation, ShopQuotationLine, ShopReceipt, ShopReceiptAllocation,
-    ShopSale, ShopSaleLine, ShopSettings, ShopStockMovement,
+    ShopReturn, ShopReturnLine, ShopSale, ShopSaleLine, ShopSettings, ShopStockMovement,
 )
 
 CENT = Decimal("0.01")
@@ -173,7 +177,8 @@ def create_sale(*, user, lines: list[Line], customer: ShopCustomer | None = None
 def _recompute_paid(sale_ids):
     for sale in ShopSale.objects.filter(id__in=sale_ids):
         paid = ShopReceiptAllocation.objects.filter(sale=sale, receipt__voided_at__isnull=True).aggregate(s=Sum("amount"))["s"]
-        sale.amount_paid = paid or ZERO
+        refunded = sale.returns.aggregate(s=Sum("refund_amount"))["s"]
+        sale.amount_paid = (paid or ZERO) - (refunded or ZERO)
         sale.save(update_fields=["amount_paid", "updated_at"])
 
 
@@ -230,6 +235,8 @@ def void_receipt(receipt: ShopReceipt, user, reason: str) -> ShopReceipt:
         raise ValidationError("Already voided.")
     if not reason.strip():
         raise ValidationError({"reason": "Say why (e.g. wrong amount, entered twice)."})
+    if ShopReturn.objects.filter(sale__allocations__receipt=receipt, refund_amount__gt=0).exists():
+        raise ValidationError("Money from this payment was refunded on a return, so it can't be voided.")
     receipt.voided_at = timezone.now()
     receipt.voided_by = user
     receipt.void_reason = reason.strip()[:255]
@@ -247,6 +254,8 @@ def cancel_sale(sale: ShopSale, user, reason: str) -> ShopSale:
         raise ValidationError({"reason": "Say why it's cancelled."})
     if sale.amount_paid > 0:
         raise ValidationError("This sale has payments. Void its receipts first (or keep the sale).")
+    if sale.returns.exists():
+        raise ValidationError("Parts were already returned from this sale. Return the rest instead of cancelling.")
     back = defaultdict(int)
     for ln in sale.lines.exclude(item=None):
         back[ln.item_id] += ln.quantity
@@ -263,6 +272,81 @@ def cancel_sale(sale: ShopSale, user, reason: str) -> ShopSale:
     sale.cancel_reason = reason.strip()[:255]
     sale.save(update_fields=["status", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
     return sale
+
+
+@transaction.atomic
+def return_sale(*, sale: ShopSale, user, lines: list[dict], reason: str, refund: dict | None = None) -> ShopReturn:
+    """lines: [{sale_line_id, quantity, restock}]. refund: {method, reference} for any money paid back."""
+    sale = ShopSale.objects.select_for_update().get(pk=sale.pk)
+    if sale.status != ShopSale.Status.COMPLETED:
+        raise ValidationError("This sale was cancelled.")
+    if sale.load_id and sale.load.status in ("out", "submitted"):
+        raise ValidationError("This is an agent's sale and their day isn't checked in yet. Check them in first.")
+    if not (reason or "").strip():
+        raise ValidationError({"reason": "Say why it came back (e.g. wrong part, faulty)."})
+    sale_lines = {ln.id: ln for ln in ShopSaleLine.objects.select_for_update().filter(sale=sale)}
+    picked = []
+    for n, r in enumerate(lines or [], start=1):
+        ln = sale_lines.get(int(r.get("sale_line_id") or 0))
+        if ln is None:
+            raise ValidationError({"lines": f"Line {n}: that part isn't on this sale."})
+        try:
+            qty = int(r.get("quantity") or 0)
+        except (TypeError, ValueError):
+            raise ValidationError({"lines": f"{ln.description}: quantity must be a whole number."})
+        if qty <= 0:
+            continue
+        left = ln.quantity - ln.returned_quantity
+        if qty > left:
+            raise ValidationError({"lines": f"{ln.description}: only {left} can still come back."})
+        picked.append((ln, qty, bool(r.get("restock", True)) and ln.item_id is not None))
+    if not picked:
+        raise ValidationError({"lines": "Choose what is coming back."})
+    if len({ln.id for ln, _, _ in picked}) != len(picked):
+        raise ValidationError({"lines": "Each part once, please."})
+
+    # Each part's share of the sale's discount comes off what it's worth.
+    share = (sale.discount / sale.subtotal) if sale.subtotal else ZERO
+    values = [((ln.unit_price * q) * (1 - share)).quantize(CENT) for ln, q, _ in picked]
+    everything_back = all(ln.returned_quantity + q == ln.quantity for ln, q, _ in picked) and \
+        all(ln.returned_quantity == ln.quantity for ln in sale_lines.values() if ln.id not in {p[0].id for p in picked})
+    value = sale.total if everything_back else min(sum(values, ZERO), sale.total)
+    if everything_back and values:
+        values[-1] += value - sum(values, ZERO)  # rounding lands on the last line
+    cost_back = sum((ln.unit_cost * q for ln, q, restock in picked if restock), ZERO).quantize(CENT)
+
+    new_total = sale.total - value
+    refund_amount = max(sale.amount_paid - new_total, ZERO)
+    method, reference = "", ""
+    if refund_amount > 0:
+        refund = refund or {}
+        method = refund.get("method") or "cash"
+        reference = (refund.get("reference") or "").strip()[:80]
+        if method not in dict(ShopReturn._meta.get_field("refund_method").choices):
+            raise ValidationError({"method": "Choose how the money is paid back."})
+        if method == "mpesa" and not reference:
+            raise ValidationError({"reference": "Enter the M-Pesa code of the money sent back."})
+
+    ret = ShopReturn.objects.create(
+        number=DocumentCounter.next("RET"), sale=sale, customer=sale.customer, value=value, cost_back=cost_back,
+        refund_amount=refund_amount, refund_method=method, refund_reference=reference, reason=reason.strip()[:255],
+        returned_by=user,
+    )
+    back = defaultdict(int)
+    for (ln, q, restock), v in zip(picked, values):
+        ShopReturnLine.objects.create(ret=ret, sale_line=ln, quantity=q, restock=restock, value=v)
+        ln.returned_quantity += q
+        ln.save(update_fields=["returned_quantity"])
+        if restock:
+            back[ln.item_id] += q
+    for item in ShopItem.objects.select_for_update().filter(id__in=back).order_by("id"):
+        services.adjust(item, back[item.id], ShopStockMovement.Reason.RETURNED, user, f"{ret.number} ({sale.number})")
+    sale.total = new_total
+    sale.returned_total += value
+    sale.cost_total -= cost_back
+    sale.save(update_fields=["total", "returned_total", "cost_total", "updated_at"])
+    _recompute_paid([sale.id])
+    return ret
 
 
 @transaction.atomic

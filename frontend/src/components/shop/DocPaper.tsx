@@ -84,7 +84,11 @@ export function A4Document({ doc, className }: { doc: ShopDoc; className?: strin
               <Row label="Subtotal" value={moneyCents(doc.subtotal)} />
               <Row label="Discount" value={`− ${moneyCents(doc.discount)}`} />
             </>}
-            <Row label="Total" value={moneyCents(doc.total)} strong />
+            {nonZero(doc.returned) && <>
+              <Row label="Sold for" value={moneyCents(doc.total_before_returns)} />
+              <Row label="Returned" value={`− ${moneyCents(doc.returned)}`} />
+            </>}
+            <Row label={nonZero(doc.returned) ? 'Total after returns' : 'Total'} value={moneyCents(doc.total)} strong />
             {nonZero(doc.vat_rate) && <Row label={`Includes VAT ${Number(doc.vat_rate)}%`} value={moneyCents(doc.vat_amount)} muted />}
             {doc.kind === 'invoice' && <>
               <Row label="Paid" value={moneyCents(doc.amount_paid)} />
@@ -94,6 +98,11 @@ export function A4Document({ doc, className }: { doc: ShopDoc; className?: strin
           {doc.kind === 'invoice' && !!doc.payments?.length && (
             <p className="mt-3 text-xs text-neutral-700">
               Payments: {doc.payments.map((p) => `${p.number} ${p.method}${p.reference ? ` ${p.reference}` : ''} ${moneyCents(p.amount)} (${date(p.date)})`).join('; ')}
+            </p>
+          )}
+          {!!doc.returns?.length && (
+            <p className="mt-2 text-xs text-neutral-700">
+              Returns: {doc.returns.map((x) => `${x.number} ${date(x.date)}: ${x.items.join(', ')} − ${moneyCents(x.value)}${x.refund ? `, paid back ${moneyCents(x.refund)} (${x.refund_method})` : ''}`).join('; ')}
             </p>
           )}
           {doc.notes && <p className="mt-3">{doc.notes}</p>}
@@ -158,6 +167,10 @@ function ThermalDoc({ doc }: { doc: ShopDoc }) {
           ))}
           <div className="hr" />
           {nonZero(doc.discount) && <div className="row"><span>Discount</span><span>− {money(doc.discount)}</span></div>}
+          {nonZero(doc.returned) && <>
+            <div className="row"><span>Sold for</span><span>{money(doc.total_before_returns)}</span></div>
+            {doc.returns?.map((x) => <div key={x.number} className="row"><span>Returned {x.number}</span><span>− {money(x.value)}</span></div>)}
+          </>}
           <div className="row b big"><span>TOTAL</span><span>{money(doc.total)}</span></div>
           {nonZero(doc.vat_rate) && <div className="row"><span>Incl. VAT {Number(doc.vat_rate)}%</span><span>{money(doc.vat_amount)}</span></div>}
           {doc.kind === 'invoice' && <>
@@ -168,6 +181,7 @@ function ThermalDoc({ doc }: { doc: ShopDoc }) {
                 {p.change && <div className="row"><span>Change</span><span>{money(p.change)}</span></div>}
               </div>
             ))}
+            {doc.returns?.filter((x) => x.refund).map((x) => <div key={x.number} className="row"><span>Paid back ({x.refund_method})</span><span>− {money(x.refund)}</span></div>)}
             {Number(doc.balance) > 0 && <div className="row b"><span>BALANCE{doc.due_date && ` (due ${date(doc.due_date)})`}</span><span>{money(doc.balance)}</span></div>}
           </>}
         </>

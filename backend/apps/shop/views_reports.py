@@ -12,8 +12,8 @@ from rest_framework.views import APIView
 from apps.accounts.models import User
 from apps.core.audit import audit
 
-from . import reports
-from .models import ShopExpense
+from . import cashup, reports
+from .models import CashUp, ShopExpense
 from .permissions import IsShop, IsShopOwner
 
 
@@ -171,3 +171,67 @@ class ShopStaffViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.Up
         u.save()
         audit(request, "shop.staff_edited", u, fields=sorted(k for k in d.keys() if k != "password") + (["password"] if d.get("password") else []))
         return Response(StaffSerializer(u).data)
+
+
+# ---------- end of day (cash-up) ----------
+
+class CashUpSerializer(serializers.ModelSerializer):
+    closed_by_name = serializers.SerializerMethodField()
+    left_in_till = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = CashUp
+        fields = ["id", "day", "opening", "cash_in", "cash_out", "expected", "counted", "difference", "taken_out", "left_in_till",
+                  "mpesa_expected", "mpesa_checked", "breakdown", "note", "closed_at", "closed_by_name"]
+
+    def get_closed_by_name(self, obj):
+        return obj.closed_by.full_name if obj.closed_by_id else ""
+
+
+class CashUpViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """
+    GET  /shop/cashups/                 past cash-ups, newest first
+    GET  /shop/cashups/day/?day=        what should be in the till that day (and the cash-up, if done)
+    POST /shop/cashups/                 {day, counted, taken_out?, mpesa_checked?, note?}
+    POST /shop/cashups/<id>/reopen/     owner: undo the latest one to redo it
+    """
+
+    permission_classes = [IsShop]
+    owner_only_actions = {"reopen"}
+    serializer_class = CashUpSerializer
+
+    def get_queryset(self):
+        return CashUp.objects.select_related("closed_by")
+
+    @staticmethod
+    def _day(raw) -> date:
+        d = parse_date(raw or "") if raw else timezone.localdate()
+        if d is None:
+            raise ValidationError({"day": "Choose a day."})
+        return d
+
+    @action(detail=False, methods=["get"])
+    def day(self, request):
+        d = self._day(request.query_params.get("day"))
+        done = self.get_queryset().filter(day=d).first()
+        f = cashup.figures(d)
+        return Response({
+            **{k: (str(v) if not isinstance(v, (str, dict)) else v) for k, v in f.items()},
+            "breakdown": {k: str(v) for k, v in f["breakdown"].items()},
+            "cashup": CashUpSerializer(done).data if done else None,
+            "later_done": self.get_queryset().filter(day__gt=d).exists(),
+        })
+
+    def create(self, request):
+        d = request.data
+        c = cashup.close_day(user=request.user, day=self._day(d.get("day")), counted=d.get("counted"),
+                             taken_out=d.get("taken_out"), mpesa_checked=d.get("mpesa_checked"), note=d.get("note", ""))
+        audit(request, "shop.cashup", c, day=str(c.day), difference=str(c.difference))
+        return Response(CashUpSerializer(c).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def reopen(self, request, pk=None):
+        c = self.get_object()
+        audit(request, "shop.cashup_reopened", c, day=str(c.day), counted=str(c.counted))
+        cashup.reopen(c)
+        return Response(status=status.HTTP_204_NO_CONTENT)

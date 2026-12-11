@@ -90,6 +90,8 @@ const ShopLoadDetail = lazy(() => import('@/pages/shop/Loads').then((m) => ({ de
 const ShopReports = lazy(() => import('@/pages/shop/Reports'))
 const ShopExpenses = lazy(() => import('@/pages/shop/Expenses'))
 const ShopStaff = lazy(() => import('@/pages/shop/Staff'))
+const ShopReturns = lazy(() => import('@/pages/shop/Returns'))
+const ShopCashUp = lazy(() => import('@/pages/shop/CashUp'))
 const AgentApp = lazy(() => import('@/pages/agent/AgentApp'))
 const SharedDoc = lazy(() => import('@/pages/public/SharedDoc'))
 
@@ -215,6 +217,8 @@ const router = createBrowserRouter([
           { path: 'reports', element: <ShopReports /> },
           { path: 'expenses', element: <ShopExpenses /> },
           { path: 'staff', element: <ShopStaff /> },
+          { path: 'returns', element: <ShopReturns /> },
+          { path: 'cashup', element: <ShopCashUp /> },
           ...SHOP_SECTIONS.filter((s) => s.phase > LIVE_PHASE)
             .map((s) => ({ path: s.to.slice('/shop/'.length), element: <ComingSoon title={s.label} description={s.description} /> })),
           { path: 'notifications', element: <Notifications /> },

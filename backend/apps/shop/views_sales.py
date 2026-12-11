@@ -19,7 +19,7 @@ from apps.core.audit import audit
 from .permissions import HideProfitFromStaff, IsShop  # noqa: F401
 
 from . import documents, sales
-from .models import ShopCustomer, ShopQuotation, ShopReceipt, ShopSale
+from .models import ShopCustomer, ShopQuotation, ShopReceipt, ShopReturn, ShopSale
 
 ZERO = Decimal("0")
 MONEY = DecimalField(max_digits=14, decimal_places=2)
@@ -200,6 +200,17 @@ class SaleListSerializer(serializers.ModelSerializer):
         return obj.sold_by.full_name if obj.sold_by_id else ""
 
 
+def return_row(r: ShopReturn) -> dict:
+    return {
+        "id": r.id, "number": r.number, "returned_at": r.returned_at, "value": str(r.value), "cost_back": str(r.cost_back),
+        "refund_amount": str(r.refund_amount), "refund_method": r.get_refund_method_display() if r.refund_method else "",
+        "refund_reference": r.refund_reference, "reason": r.reason,
+        "returned_by_name": r.returned_by.full_name if r.returned_by_id else "",
+        "lines": [{"description": ln.sale_line.description, "quantity": ln.quantity, "restock": ln.restock, "value": str(ln.value)}
+                  for ln in r.lines.all()],
+    }
+
+
 class SaleDetailSerializer(SaleListSerializer):
     lines = serializers.SerializerMethodField()
     document = serializers.SerializerMethodField()
@@ -211,13 +222,24 @@ class SaleDetailSerializer(SaleListSerializer):
     class Meta(SaleListSerializer.Meta):
         fields = SaleListSerializer.Meta.fields + [
             "subtotal", "discount", "cost_total", "profit", "notes", "lines", "receipts", "document", "token",
-            "quotation_number", "cancelled_at", "cancelled_by_name", "cancel_reason",
+            "quotation_number", "cancelled_at", "cancelled_by_name", "cancel_reason", "returned_total", "returns",
+            "agent_open",
         ]
+
+    returns = serializers.SerializerMethodField()
+    agent_open = serializers.SerializerMethodField()
+
+    def get_returns(self, obj):
+        return [return_row(r) for r in obj.returns.select_related("returned_by").prefetch_related("lines__sale_line")]
+
+    def get_agent_open(self, obj):
+        return bool(obj.load_id and obj.load.status in ("out", "submitted"))
 
     def get_lines(self, obj):
         return [{"id": ln.id, "item_id": ln.item_id, "description": ln.description, "part_number": ln.part_number,
                  "quantity": ln.quantity, "list_price": str(ln.list_price), "unit_price": str(ln.unit_price),
-                 "unit_cost": str(ln.unit_cost), "line_total": str(ln.line_total)} for ln in obj.lines.all()]
+                 "unit_cost": str(ln.unit_cost), "line_total": str(ln.line_total),
+                 "returned_quantity": ln.returned_quantity} for ln in obj.lines.all()]
 
     def get_document(self, obj):
         return documents.sale_doc(obj)
@@ -295,6 +317,14 @@ class ShopSaleViewSet(HideProfitFromStaff, mixins.ListModelMixin, mixins.Retriev
                           tendered=d.get("tendered"), note=d.get("note", ""), sale=sale)
         audit(request, "shop.payment_received", r, amount=str(r.amount), sale=sale.number)
         return Response(SaleDetailSerializer(ShopSale.objects.get(pk=sale.pk)).data)
+
+    @action(detail=True, methods=["post"], url_path="return")
+    def return_parts(self, request, pk=None):
+        d = request.data
+        ret = sales.return_sale(sale=self.get_object(), user=request.user, lines=d.get("lines") or [],
+                                reason=d.get("reason", ""), refund=d.get("refund") or None)
+        audit(request, "shop.sale_returned", ret.sale, ret=ret.number, value=str(ret.value), refund=str(ret.refund_amount))
+        return Response(SaleDetailSerializer(self.get_queryset().get(pk=ret.sale_id)).data)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -485,3 +515,25 @@ class PublicDocumentView(APIView):
         if r := ShopReceipt.objects.filter(token=token).first():
             return Response(documents.receipt_doc(r))
         raise Http404
+
+
+class ShopReturnViewSet(HideProfitFromStaff, mixins.ListModelMixin, viewsets.GenericViewSet):
+    """Every return, newest first. Made from the sale (POST /shop/sales/<id>/return/)."""
+
+    permission_classes = [IsShop]
+
+    def get_queryset(self):
+        qs = ShopReturn.objects.select_related("sale", "customer", "returned_by").prefetch_related("lines__sale_line")
+        qs = _date_range(qs, self.request, "returned_at")
+        q = (self.request.query_params.get("search") or "").strip()
+        if q:
+            qs = qs.filter(Q(number__icontains=q) | Q(sale__number__icontains=q) | Q(sale__customer_name__icontains=q)
+                           | Q(reason__icontains=q))
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        page = self.paginate_queryset(self.get_queryset())
+        return self.get_paginated_response([
+            {**return_row(r), "sale_id": r.sale_id, "sale_number": r.sale.number, "customer_display": r.sale.display_customer}
+            for r in page
+        ])
