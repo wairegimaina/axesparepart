@@ -6,6 +6,7 @@ import { Field, Loading, NativeSelect, PageHeader, useBusy } from '@/components/
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { ApiError, patch } from '@/lib/api'
 import { printLabels } from '@/lib/print'
 import { useShopSettings, type ShopSettings } from '@/lib/shop'
@@ -84,6 +85,26 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
               <li>One-click printing on the shop computer: start Chrome with <code className="rounded bg-background px-1">--kiosk-printing</code> to skip the print window.</li>
             </ol>
           </details>
+        </section>
+
+        <section className="grid gap-4 surface p-5">
+          <h2 className="font-semibold">Invoices, quotations and receipts</h2>
+          <Field label="How to pay (printed on invoices and quotations)" htmlFor="ss-pay" error={errors.payment_details}
+            hint="e.g. M-Pesa Paybill 123456, Account: your name. Bank: KCB, A/C 1234567890.">
+            <Textarea id="ss-pay" rows={3} value={s.payment_details} onChange={(e) => up('payment_details', e.target.value)} />
+          </Field>
+          <Field label="Line at the bottom of receipts" htmlFor="ss-footer" error={errors.receipt_footer}>
+            <Input id="ss-footer" value={s.receipt_footer} onChange={(e) => up('receipt_footer', e.target.value)} />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Quotations valid for (days)" htmlFor="ss-qdays" error={errors.quote_valid_days}>
+              <Input id="ss-qdays" type="number" min="1" value={s.quote_valid_days} onChange={(e) => up('quote_valid_days', Number(e.target.value))} />
+            </Field>
+            <Field label="VAT rate (%)" htmlFor="ss-vat" error={errors.vat_rate}>
+              <Input id="ss-vat" type="number" min="0" step="any" value={s.vat_rate} disabled={!s.vat_enabled} onChange={(e) => up('vat_rate', e.target.value)} />
+            </Field>
+          </div>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={s.vat_enabled} onCheckedChange={(v) => up('vat_enabled', !!v)} /> Prices include VAT (VAT-registered). Documents show the VAT part.</label>
         </section>
 
         <section className="grid gap-4 surface p-5">

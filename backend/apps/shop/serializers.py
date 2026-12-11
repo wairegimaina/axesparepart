@@ -10,7 +10,8 @@ class ShopSettingsSerializer(serializers.ModelSerializer):
         model = ShopSettings
         fields = [
             "name", "phone", "email", "address", "kra_pin", "receipt_width", "label_size", "label_show_price",
-            "default_reorder_level", "updated_at",
+            "default_reorder_level", "vat_enabled", "vat_rate", "payment_details", "receipt_footer", "quote_valid_days",
+            "updated_at",
         ]
         read_only_fields = ["updated_at"]
 

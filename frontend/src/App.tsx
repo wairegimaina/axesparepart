@@ -67,6 +67,17 @@ const ShopImportExport = lazy(() => import('@/pages/shop/ImportExport'))
 const ShopCountList = lazy(() => import('@/pages/shop/Counts').then((m) => ({ default: m.CountList })))
 const ShopCountDetail = lazy(() => import('@/pages/shop/Counts').then((m) => ({ default: m.CountDetail })))
 const ShopSettingsPage = lazy(() => import('@/pages/shop/ShopSettings'))
+const ShopSale = lazy(() => import('@/pages/shop/Sale'))
+const ShopInvoiceList = lazy(() => import('@/pages/shop/Invoices').then((m) => ({ default: m.InvoiceList })))
+const ShopInvoiceDetail = lazy(() => import('@/pages/shop/Invoices').then((m) => ({ default: m.InvoiceDetail })))
+const ShopReceiptList = lazy(() => import('@/pages/shop/Receipts').then((m) => ({ default: m.ReceiptList })))
+const ShopReceiptDetail = lazy(() => import('@/pages/shop/Receipts').then((m) => ({ default: m.ReceiptDetail })))
+const ShopQuoteList = lazy(() => import('@/pages/shop/Quotes').then((m) => ({ default: m.QuoteList })))
+const ShopQuoteEditor = lazy(() => import('@/pages/shop/Quotes').then((m) => ({ default: m.QuoteEditor })))
+const ShopQuoteDetail = lazy(() => import('@/pages/shop/Quotes').then((m) => ({ default: m.QuoteDetail })))
+const ShopCustomerList = lazy(() => import('@/pages/shop/Customers').then((m) => ({ default: m.CustomerList })))
+const ShopCustomerDetail = lazy(() => import('@/pages/shop/Customers').then((m) => ({ default: m.CustomerDetail })))
+const SharedDoc = lazy(() => import('@/pages/public/SharedDoc'))
 
 function Root() {
   return (
@@ -152,6 +163,7 @@ const router = createBrowserRouter([
           { path: 'account', element: <Account /> },
         ],
       },
+      { path: '/d/:token', element: <SharedDoc /> },
       {
         path: '/shop',
         element: <ShopLayout />,
@@ -164,6 +176,17 @@ const router = createBrowserRouter([
           { path: 'counts', element: <ShopCountList /> },
           { path: 'counts/:id', element: <ShopCountDetail /> },
           { path: 'settings', element: <ShopSettingsPage /> },
+          { path: 'sale', element: <ShopSale /> },
+          { path: 'invoices', element: <ShopInvoiceList /> },
+          { path: 'invoices/:id', element: <ShopInvoiceDetail /> },
+          { path: 'receipts', element: <ShopReceiptList /> },
+          { path: 'receipts/:id', element: <ShopReceiptDetail /> },
+          { path: 'quotes', element: <ShopQuoteList /> },
+          { path: 'quotes/new', element: <ShopQuoteEditor /> },
+          { path: 'quotes/:id', element: <ShopQuoteDetail /> },
+          { path: 'quotes/:id/edit', element: <ShopQuoteEditor /> },
+          { path: 'customers', element: <ShopCustomerList /> },
+          { path: 'customers/:id', element: <ShopCustomerDetail /> },
           ...SHOP_SECTIONS.filter((s) => s.phase > LIVE_PHASE)
             .map((s) => ({ path: s.to.slice('/shop/'.length), element: <ComingSoon title={s.label} description={s.description} /> })),
           { path: 'notifications', element: <Notifications /> },

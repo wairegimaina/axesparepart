@@ -11,6 +11,11 @@ export interface ShopSettings {
   label_size: 'roll' | '40x30' | '50x30' | '50x25' | '60x40'
   label_show_price: boolean
   default_reorder_level: number
+  vat_enabled: boolean
+  vat_rate: string
+  payment_details: string
+  receipt_footer: string
+  quote_valid_days: number
   updated_at: string
 }
 
@@ -97,4 +102,167 @@ export async function downloadFile(path: string, filename: string) {
   a.download = filename
   a.click()
   URL.revokeObjectURL(url)
+}
+
+// ---------- selling ----------
+
+export type PaymentMethod = 'cash' | 'mpesa' | 'bank' | 'cheque' | 'other'
+export const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'cash', label: 'Cash' }, { value: 'mpesa', label: 'M-Pesa' }, { value: 'bank', label: 'Bank' },
+  { value: 'cheque', label: 'Cheque' }, { value: 'other', label: 'Other' },
+]
+
+export type PayStatus = 'paid' | 'part_paid' | 'unpaid' | 'overdue' | 'cancelled'
+export const PAY_STATUS: Record<PayStatus, { label: string; tone: string }> = {
+  paid: { label: 'Paid', tone: 'bg-emerald-100 text-emerald-900' },
+  part_paid: { label: 'Part paid', tone: 'bg-amber-100 text-amber-900' },
+  unpaid: { label: 'Not paid', tone: 'bg-amber-100 text-amber-900' },
+  overdue: { label: 'Overdue', tone: 'bg-red-100 text-red-900' },
+  cancelled: { label: 'Cancelled', tone: 'bg-muted text-muted-foreground line-through' },
+}
+
+export interface ShopCustomer {
+  id: number
+  name: string
+  business_name: string
+  display_name: string
+  phone: string
+  email: string
+  address: string
+  kra_pin: string
+  credit_limit: string
+  payment_terms_days: number
+  notes: string
+  is_active: boolean
+  balance: string
+  created_at: string
+}
+
+export interface DocLine { description: string; part_number: string; quantity: number; unit_price: string; line_total: string }
+
+/** One shape for invoices, quotations and receipts (on screen, printed, and the WhatsApp link). */
+export interface ShopDoc {
+  kind: 'invoice' | 'quotation' | 'receipt'
+  title: string
+  number: string
+  token: string
+  date: string
+  status: string
+  status_display: string
+  customer: { name: string; contact: string; phone: string; email: string; address: string; kra_pin: string } | null
+  lines?: DocLine[]
+  subtotal?: string
+  discount?: string
+  total?: string
+  vat_rate?: string
+  vat_amount?: string
+  amount_paid?: string
+  balance?: string
+  due_date?: string | null
+  valid_until?: string
+  payments?: { number: string; date: string; method: string; reference: string; amount: string; tendered: string | null; change: string | null }[]
+  amount?: string
+  method?: string
+  reference?: string
+  tendered?: string | null
+  change?: string | null
+  applied_to?: { number: string; amount: string; balance: string }[]
+  account_balance?: string | null
+  note?: string
+  notes?: string
+  served_by: string
+  shop: { name: string; phone: string; email: string; address: string; kra_pin: string; payment_details: string; footer: string; receipt_width: 58 | 80 }
+}
+
+export interface SaleRow {
+  id: number
+  number: string
+  sold_at: string
+  customer_id: number | null
+  customer_display: string
+  customer_phone: string
+  total: string
+  amount_paid: string
+  balance: string
+  payment_status: PayStatus
+  status: 'completed' | 'cancelled'
+  due_date: string | null
+  sold_by_name: string
+}
+
+export interface SaleDetail extends SaleRow {
+  subtotal: string
+  discount: string
+  cost_total: string
+  profit: string
+  notes: string
+  token: string
+  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; list_price: string; unit_price: string; unit_cost: string; line_total: string }[]
+  receipts: { id: number; number: string; received_at: string; method: string; reference: string; amount: string; voided: boolean }[]
+  document: ShopDoc
+  quotation_number: string | null
+  cancelled_at: string | null
+  cancelled_by_name: string
+  cancel_reason: string
+}
+
+export interface ReceiptRow {
+  id: number
+  number: string
+  received_at: string
+  customer_id: number | null
+  customer_display: string
+  amount: string
+  method: PaymentMethod
+  method_display: string
+  reference: string
+  tendered: string | null
+  note: string
+  received_by_name: string
+  voided_at: string | null
+  void_reason: string
+  applied_to: { sale_id: number; number: string; amount: string }[]
+  token: string
+  document?: ShopDoc
+}
+
+export interface QuoteRow {
+  id: number
+  number: string
+  created_at: string
+  customer_id: number | null
+  customer_display: string
+  customer_phone: string
+  total: string
+  status: 'open' | 'accepted' | 'declined' | 'converted'
+  status_display: string
+  valid_until: string
+  is_expired: boolean
+  sale_id: number | null
+  sale_number: string | null
+}
+
+export interface QuoteDetail extends QuoteRow {
+  customer_name: string
+  subtotal: string
+  discount: string
+  notes: string
+  token: string
+  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; unit_price: string; line_total: string; in_stock: number | null }[]
+  document: ShopDoc
+}
+
+export const shareUrl = (token: string) => `${window.location.origin}/d/${token}`
+
+/** Kenyan numbers to WhatsApp's format: 0712… / +254712… → 254712… */
+export function waNumber(phone: string) {
+  const digits = phone.replace(/\D/g, '')
+  if (digits.startsWith('0') && digits.length === 10) return `254${digits.slice(1)}`
+  if (digits.length === 9 && /^[17]/.test(digits)) return `254${digits}`
+  return digits
+}
+
+export function whatsappLink(phone: string, text: string) {
+  const n = waNumber(phone)
+  return `https://wa.me/${n}?text=${encodeURIComponent(text)}`
 }
