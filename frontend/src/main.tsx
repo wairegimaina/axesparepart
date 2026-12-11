@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { Toaster } from 'sonner'
 import App from './App'
 import { ApiError } from './lib/api'
+import { enableShopApp, listenForInstall } from './lib/installApp'
 import './index.css'
 
 const queryClient = new QueryClient({
@@ -15,6 +16,10 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+listenForInstall()
+// The browser reads the app manifest when the page loads, so link it before React starts.
+if (window.location.pathname.startsWith('/shop')) enableShopApp()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

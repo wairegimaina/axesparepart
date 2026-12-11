@@ -92,13 +92,15 @@ export function NotificationBell({ base, dark }: { base: string; dark?: boolean 
 }
 
 export function PortalLayout({
-  items, base, label, allow, banner,
+  items, base, label, allow, banner, back = { to: '/', label: '← Back to shop' },
 }: {
   items: NavItem[]
   base: string
   label: string
   allow: (me: Me) => boolean
   banner?: (me: Me) => ReactNode
+  /** Link at the foot of the sidebar. */
+  back?: { to: string; label: string }
 }) {
   const { data: me, isLoading } = useMe()
   const location = useLocation()
@@ -117,7 +119,7 @@ export function PortalLayout({
           <NavTree items={items} />
         </div>
         <div className="border-t border-sidebar-border p-3 text-xs">
-          <Link to="/" className="text-sidebar-foreground/70 hover:text-white">← Back to shop</Link>
+          <Link to={back.to} className="text-sidebar-foreground/70 hover:text-white">{back.label}</Link>
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">

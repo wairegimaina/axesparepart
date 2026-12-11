@@ -1,10 +1,11 @@
-import { BadgePercent, BarChart3, Bell, Building2, UserCog, ClipboardCheck, FolderTree, History, LayoutDashboard, LifeBuoy, Settings, ShoppingBag, SlidersHorizontal, Truck, Users, Wallet } from 'lucide-react'
+import { BadgePercent, Store, BarChart3, Bell, Building2, UserCog, ClipboardCheck, FolderTree, History, LayoutDashboard, LifeBuoy, Settings, ShoppingBag, SlidersHorizontal, Truck, Users, Wallet } from 'lucide-react'
 import { PortalLayout, type NavItem } from '@/components/layout/PortalLayout'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useMe } from '@/hooks/useAuth'
 
 const items: NavItem[] = [
   { label: 'Dashboard', to: '/admin', icon: LayoutDashboard, end: true },
+  { label: 'My Shop', to: '/shop', icon: Store },
   {
     label: 'Orders', to: '/admin/orders', icon: ShoppingBag,
     children: [

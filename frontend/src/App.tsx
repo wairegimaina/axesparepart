@@ -13,6 +13,7 @@ import ComingSoon from '@/pages/shared/ComingSoon'
 import Cart from '@/pages/public/Cart'
 import Checkout from '@/pages/public/Checkout'
 import Help from '@/pages/public/Help'
+import { SHOP_SECTIONS } from '@/pages/shop/sections'
 
 // Portals load on demand so shoppers don't download them.
 const SupplierLayout = lazy(() => import('@/pages/supplier/SupplierLayout'))
@@ -58,6 +59,8 @@ const SupportDetail = lazy(() => import('@/pages/shared/Support').then((m) => ({
 const AdminSupportList = lazy(() => import('@/pages/admin/Support').then((m) => ({ default: m.AdminSupportList })))
 const AdminSupportDetail = lazy(() => import('@/pages/admin/Support').then((m) => ({ default: m.AdminSupportDetail })))
 const Account = lazy(() => import('@/pages/shared/Account'))
+const ShopLayout = lazy(() => import('@/pages/shop/ShopLayout'))
+const ShopHome = lazy(() => import('@/pages/shop/ShopHome'))
 
 function Root() {
   return (
@@ -139,6 +142,16 @@ const router = createBrowserRouter([
           { path: 'support', element: <SupportList base="/supplier/support" /> },
           { path: 'support/new', element: <SupportNew base="/supplier/support" /> },
           { path: 'support/:number', element: <SupportDetail base="/supplier/support" orderBase="/supplier/orders" /> },
+          { path: 'notifications', element: <Notifications /> },
+          { path: 'account', element: <Account /> },
+        ],
+      },
+      {
+        path: '/shop',
+        element: <ShopLayout />,
+        children: [
+          { index: true, element: <ShopHome /> },
+          ...SHOP_SECTIONS.map((s) => ({ path: s.to.slice('/shop/'.length), element: <ComingSoon title={s.label} description={s.description} /> })),
           { path: 'notifications', element: <Notifications /> },
           { path: 'account', element: <Account /> },
         ],
