@@ -16,6 +16,7 @@ from apps.notifications.views import NotificationViewSet
 from apps.orders import views as orders
 from apps.payments import views as payments
 from apps.reports import views as reports
+from apps.shop import views as shop
 from apps.suppliers import views as suppliers
 from apps.support import views as support
 
@@ -46,6 +47,16 @@ admin_api.register("order-items", orders.AdminOrderItemViewSet, basename="admin-
 admin_api.register("delivery-rates", deliveries.AdminDeliveryRateViewSet, basename="admin-delivery-rate")
 admin_api.register("tickets", support.AdminTicketViewSet, basename="admin-ticket")
 admin_api.register("team", accounts.AdminTeamViewSet, basename="admin-team")
+
+shop_api = DefaultRouter()
+shop_api.register("items", shop.ShopItemViewSet, basename="shop-item")
+shop_api.register("counts", shop.StockCountViewSet, basename="shop-count")
+
+shop_urls = [
+    path("settings/", shop.ShopSettingsView.as_view()),
+    path("movements/", shop.ShopMovementListView.as_view()),
+    path("", include(shop_api.urls)),
+]
 
 supplier_urls = [
     path("profile/", suppliers.SupplierProfileView.as_view()),
@@ -98,6 +109,7 @@ urlpatterns = [
     path("api/business-categories/", suppliers.BusinessCategoryListView.as_view()),
     path("api/supplier/", include(supplier_urls)),
     path("api/admin/", include(admin_urls)),
+    path("api/shop/", include(shop_urls)),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema")),
     path("api/", include(public.urls)),

@@ -13,7 +13,7 @@ import ComingSoon from '@/pages/shared/ComingSoon'
 import Cart from '@/pages/public/Cart'
 import Checkout from '@/pages/public/Checkout'
 import Help from '@/pages/public/Help'
-import { SHOP_SECTIONS } from '@/pages/shop/sections'
+import { LIVE_PHASE, SHOP_SECTIONS } from '@/pages/shop/sections'
 
 // Portals load on demand so shoppers don't download them.
 const SupplierLayout = lazy(() => import('@/pages/supplier/SupplierLayout'))
@@ -61,6 +61,12 @@ const AdminSupportDetail = lazy(() => import('@/pages/admin/Support').then((m) =
 const Account = lazy(() => import('@/pages/shared/Account'))
 const ShopLayout = lazy(() => import('@/pages/shop/ShopLayout'))
 const ShopHome = lazy(() => import('@/pages/shop/ShopHome'))
+const ShopInventory = lazy(() => import('@/pages/shop/Inventory'))
+const ShopItemPage = lazy(() => import('@/pages/shop/ItemPage'))
+const ShopImportExport = lazy(() => import('@/pages/shop/ImportExport'))
+const ShopCountList = lazy(() => import('@/pages/shop/Counts').then((m) => ({ default: m.CountList })))
+const ShopCountDetail = lazy(() => import('@/pages/shop/Counts').then((m) => ({ default: m.CountDetail })))
+const ShopSettingsPage = lazy(() => import('@/pages/shop/ShopSettings'))
 
 function Root() {
   return (
@@ -151,7 +157,15 @@ const router = createBrowserRouter([
         element: <ShopLayout />,
         children: [
           { index: true, element: <ShopHome /> },
-          ...SHOP_SECTIONS.map((s) => ({ path: s.to.slice('/shop/'.length), element: <ComingSoon title={s.label} description={s.description} /> })),
+          { path: 'inventory', element: <ShopInventory /> },
+          { path: 'inventory/new', element: <ShopItemPage /> },
+          { path: 'inventory/import', element: <ShopImportExport /> },
+          { path: 'inventory/:id', element: <ShopItemPage /> },
+          { path: 'counts', element: <ShopCountList /> },
+          { path: 'counts/:id', element: <ShopCountDetail /> },
+          { path: 'settings', element: <ShopSettingsPage /> },
+          ...SHOP_SECTIONS.filter((s) => s.phase > LIVE_PHASE)
+            .map((s) => ({ path: s.to.slice('/shop/'.length), element: <ComingSoon title={s.label} description={s.description} /> })),
           { path: 'notifications', element: <Notifications /> },
           { path: 'account', element: <Account /> },
         ],

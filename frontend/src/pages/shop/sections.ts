@@ -1,5 +1,8 @@
 import { BarChart3, ClipboardList, FileText, Package, Receipt, ScanBarcode, Users } from 'lucide-react'
 
+/** Build phases already live. Sections from later phases show "Soon". */
+export const LIVE_PHASE = 1
+
 /** The parts of My Shop, in menu order. `phase` is the build phase that brings each one. */
 export const SHOP_SECTIONS = [
   { label: 'Counter sale', to: '/shop/sale', icon: ScanBarcode, phase: 4, description: 'Scan or search parts, take payment and print the receipt for walk-in customers.' },

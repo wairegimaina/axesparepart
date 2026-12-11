@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { useMe } from '@/hooks/useAuth'
 import { useInstallApp } from '@/lib/installApp'
-import { SHOP_SECTIONS } from './sections'
+import { LIVE_PHASE, SHOP_SECTIONS } from './sections'
 
 export default function ShopHome() {
   const { data: me } = useMe()
@@ -21,7 +21,7 @@ export default function ShopHome() {
             <span className="min-w-0">
               <span className="flex items-center gap-2 font-medium">
                 {s.label}
-                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">Soon</span>
+                {s.phase > LIVE_PHASE && <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">Soon</span>}
               </span>
               <span className="mt-0.5 block text-sm text-muted-foreground">{s.description}</span>
             </span>
