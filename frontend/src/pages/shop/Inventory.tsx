@@ -125,7 +125,8 @@ export default function Inventory() {
                 <TableHead>Part</TableHead>
                 <TableHead className="hidden md:table-cell">Code</TableHead>
                 <TableHead className="hidden sm:table-cell">Shelf</TableHead>
-                <TableHead className="text-right">In stock</TableHead>
+                <TableHead className="text-right">On shelves</TableHead>
+                <TableHead className="hidden text-right sm:table-cell">In store</TableHead>
                 <TableHead className="text-right">Price</TableHead>
               </TableRow>
             </TableHeader>
@@ -150,9 +151,13 @@ export default function Inventory() {
                   <TableCell className="hidden sm:table-cell">{i.location || '—'}</TableCell>
                   <TableCell className="text-right">
                     <span className={cn('tabular-nums font-semibold', i.quantity === 0 ? 'text-destructive' : i.is_low && 'text-amber-600')}>{i.quantity}</span>
-                    {i.is_low && <span className="block text-[11px] text-muted-foreground">{i.quantity === 0 ? 'Out of stock' : 'Low'}</span>}
+                    {i.is_low && <span className="block text-[11px] text-muted-foreground">{i.quantity === 0 ? 'Out of stock' : 'Low'}{i.store_quantity > 0 && ' · move from store'}</span>}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{money(i.selling_price)}</TableCell>
+                  <TableCell className="hidden text-right text-sm sm:table-cell">{i.store_quantity > 0 ? i.store_packs : <span className="text-muted-foreground">—</span>}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {money(i.selling_price)}
+                    {i.wholesale_price !== null && <span className="block text-[11px] text-muted-foreground">Wholesale {money(i.wholesale_price)}</span>}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

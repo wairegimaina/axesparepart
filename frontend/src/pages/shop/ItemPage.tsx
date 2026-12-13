@@ -16,6 +16,7 @@ import type { Category, Paginated, Ref } from '@/lib/types'
 import type { MovementReason, ShopItem, ShopMovement } from '@/lib/shop'
 import { useShopSettings } from '@/lib/shop'
 import { cn } from '@/lib/utils'
+import { packRule, packText, PackQtyInput } from '@/components/shop/Packs'
 import { useShopOwner } from '@/hooks/useShopOwner'
 
 interface Draft {
@@ -29,14 +30,18 @@ interface Draft {
   location: string
   cost_price: string
   selling_price: string
+  wholesale_price: string
+  box_size: string
+  carton_size: string
   reorder_level: string
   opening_quantity: string
+  opening_store_quantity: number
   notes: string
 }
 
 const fromItem = (i: ShopItem): Draft => ({
   name: i.name, brand: i.brand, part_number: i.part_number, barcode: i.barcode, category_id: i.category_id ? String(i.category_id) : '',
-  product_id: i.product_id, fits: i.fits, location: i.location, cost_price: i.cost_price, selling_price: i.selling_price,
+  product_id: i.product_id, fits: i.fits, location: i.location, cost_price: i.cost_price, selling_price: i.selling_price, wholesale_price: i.wholesale_price ?? '', box_size: i.box_size ? String(i.box_size) : '', carton_size: i.carton_size ? String(i.carton_size) : '', opening_store_quantity: 0,
   reorder_level: String(i.reorder_level), opening_quantity: '0', notes: i.notes,
 })
 
@@ -58,7 +63,7 @@ function ItemEditor({ item }: { item?: ShopItem }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [draft, setDraft] = useState<Draft>(() => item ? fromItem(item) : {
     name: params.get('name') ?? '', brand: '', part_number: '', barcode: params.get('barcode') ?? '', category_id: '', product_id: null,
-    fits: '', location: '', cost_price: '', selling_price: '', reorder_level: '', opening_quantity: '', notes: '',
+    fits: '', location: '', cost_price: '', selling_price: '', wholesale_price: '', box_size: '', carton_size: '', opening_store_quantity: 0, reorder_level: '', opening_quantity: '', notes: '',
   })
   const [picking, setPicking] = useState(false)
   const up = (k: keyof Draft) => (e: { target: { value: string } }) => setDraft((d) => ({ ...d, [k]: e.target.value }))
@@ -82,9 +87,12 @@ function ItemEditor({ item }: { item?: ShopItem }) {
       name: draft.name, brand: draft.brand, part_number: draft.part_number, barcode: draft.barcode,
       category_id: draft.category_id ? Number(draft.category_id) : null, product_id: draft.product_id,
       fits: draft.fits, location: draft.location, cost_price: draft.cost_price || '0', selling_price: draft.selling_price || '0',
+      wholesale_price: draft.wholesale_price === '' ? null : draft.wholesale_price,
+      box_size: draft.box_size ? Number(draft.box_size) : null,
+      carton_size: draft.box_size && draft.carton_size ? Number(draft.carton_size) : null,
       notes: draft.notes,
       ...(draft.reorder_level !== '' && { reorder_level: Number(draft.reorder_level) }),
-      ...(!item && { opening_quantity: Number(draft.opening_quantity || 0) }),
+      ...(!item && { opening_quantity: Number(draft.opening_quantity || 0), opening_store_quantity: draft.opening_store_quantity }),
     }
     try {
       const saved = item ? await patch<ShopItem>(`/shop/items/${item.id}/`, body) : await post<ShopItem>('/shop/items/', body)
@@ -135,21 +143,40 @@ function ItemEditor({ item }: { item?: ShopItem }) {
             </Field>
             <Field label="Shelf / bin" htmlFor="si-loc" error={errors.location}><Input id="si-loc" value={draft.location} onChange={up('location')} placeholder="e.g. A3" /></Field>
           </div>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Cost price (KES)" htmlFor="si-cost" error={errors.cost_price}><Input id="si-cost" type="number" inputMode="decimal" min="0" step="any" value={draft.cost_price} onChange={up('cost_price')} /></Field>
-            <Field label="Selling price (KES)" htmlFor="si-sell" required error={errors.selling_price}
+            <Field label="Retail price (KES)" htmlFor="si-sell" required error={errors.selling_price}
               hint={draft.selling_price && draft.cost_price ? `Profit ${money(margin)}${marginPct !== null ? ` (${marginPct.toFixed(0)}%)` : ''}` : undefined}>
               <Input id="si-sell" type="number" inputMode="decimal" min="0" step="any" value={draft.selling_price} onChange={up('selling_price')} />
+            </Field>
+            <Field label="Wholesale price (KES)" htmlFor="si-whole" error={errors.wholesale_price}
+              hint={draft.wholesale_price === '' ? 'Empty = same as retail' : Number(draft.cost_price) ? `Profit ${money(Number(draft.wholesale_price) - Number(draft.cost_price))}` : undefined}>
+              <Input id="si-whole" type="number" inputMode="decimal" min="0" step="any" value={draft.wholesale_price} onChange={up('wholesale_price')} placeholder={draft.selling_price || undefined} />
             </Field>
             <Field label="Warn when stock is at" htmlFor="si-reorder" error={errors.reorder_level}
               hint={draft.reorder_level === '' && settings.data ? `Default ${settings.data.default_reorder_level}` : undefined}>
               <Input id="si-reorder" type="number" inputMode="numeric" min="0" value={draft.reorder_level} onChange={up('reorder_level')} />
             </Field>
           </div>
-          {!item && (
-            <Field label="Pieces in stock now" htmlFor="si-open" error={errors.opening_quantity}>
-              <Input id="si-open" type="number" inputMode="numeric" min="0" className="sm:w-40" value={draft.opening_quantity} onChange={up('opening_quantity')} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Pieces in one box" htmlFor="si-box" error={errors.box_size} hint="Empty if it isn't boxed.">
+              <Input id="si-box" type="number" inputMode="numeric" min="1" value={draft.box_size} onChange={up('box_size')} placeholder="e.g. 12" />
             </Field>
+            <Field label="Boxes in one carton" htmlFor="si-carton" error={errors.carton_size} hint={draft.box_size ? 'Empty if it doesn\'t come in cartons.' : 'Set the box size first.'}>
+              <Input id="si-carton" type="number" inputMode="numeric" min="1" disabled={!draft.box_size} value={draft.box_size ? draft.carton_size : ''} onChange={up('carton_size')} placeholder="e.g. 10" />
+            </Field>
+          </div>
+          {!item && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Pieces on the shop shelves now" htmlFor="si-open" error={errors.opening_quantity}>
+                <Input id="si-open" type="number" inputMode="numeric" min="0" className="sm:w-40" value={draft.opening_quantity} onChange={up('opening_quantity')} />
+              </Field>
+              <div className="grid gap-1.5 text-sm">
+                <span className="font-medium">In the store now</span>
+                <PackQtyInput sizes={{ box_size: Number(draft.box_size) || null, carton_size: Number(draft.box_size) && Number(draft.carton_size) ? Number(draft.carton_size) : null }}
+                  value={draft.opening_store_quantity} onChange={(q) => setDraft((d) => ({ ...d, opening_store_quantity: q }))} />
+              </div>
+            </div>
           )}
           <Field label="Bikes it fits" htmlFor="si-fits" hint="One per line." error={errors.fits}>
             <Textarea id="si-fits" rows={3} value={draft.fits} onChange={up('fits')} placeholder={'TVS Star HLX\nBajaj Boxer 150'} />
@@ -181,6 +208,8 @@ function StockPanel({ item, onChange }: { item: ShopItem; onChange: () => void }
   const owner = useShopOwner()
   const navigate = useNavigate()
   const [mode, setMode] = useState<'add' | 'remove' | 'set' | null>(null)
+  const [place, setPlace] = useState<'shop' | 'store'>('shop')
+  const open = (m: 'add' | 'remove' | 'set', p: 'shop' | 'store') => { setPlace(p); setMode(m) }
   const [labels, setLabels] = useState(false)
   const [busy, run] = useBusy()
   const toggleArchive = () => run(async () => {
@@ -204,17 +233,28 @@ function StockPanel({ item, onChange }: { item: ShopItem; onChange: () => void }
   return (
     <aside className="grid content-start gap-4">
       <div className="surface p-5">
-        <p className="text-sm text-muted-foreground">In stock</p>
+        <p className="text-sm text-muted-foreground">On the shop shelves</p>
         <p className={cn('figure text-5xl', item.quantity === 0 ? 'text-destructive' : item.is_low && 'text-amber-600')}>{item.quantity}</p>
         <p className="mt-1 text-sm text-muted-foreground">
           {item.quantity === 0 ? 'Out of stock' : item.is_low ? `Low: warn level is ${item.reorder_level}` : `Warn at ${item.reorder_level}`}
           {' · '}worth {money(Number(item.selling_price) * item.quantity)}
         </p>
         <div className="mt-4 grid grid-cols-3 gap-2">
-          <Button variant="outline" onClick={() => setMode('add')}><Plus /> Add</Button>
-          <Button variant="outline" onClick={() => setMode('remove')} disabled={item.quantity === 0}><Minus /> Remove</Button>
-          <Button variant="outline" onClick={() => setMode('set')}><SlidersHorizontal /> Count</Button>
+          <Button variant="outline" onClick={() => open('add', 'shop')}><Plus /> Add</Button>
+          <Button variant="outline" onClick={() => open('remove', 'shop')} disabled={item.quantity === 0}><Minus /> Remove</Button>
+          <Button variant="outline" onClick={() => open('set', 'shop')}><SlidersHorizontal /> Count</Button>
         </div>
+      </div>
+      <div className="surface p-5">
+        <p className="text-sm text-muted-foreground">In the store</p>
+        <p className="text-2xl font-semibold">{item.store_packs}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{item.box_size ? `${item.store_quantity} pcs · ${packRule(item)}` : 'Set the box size above to count it in boxes.'}</p>
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          <Button variant="outline" onClick={() => open('add', 'store')}><Plus /> Add</Button>
+          <Button variant="outline" onClick={() => open('remove', 'store')} disabled={item.store_quantity === 0}><Minus /> Remove</Button>
+          <Button variant="outline" onClick={() => open('set', 'store')}><SlidersHorizontal /> Count</Button>
+        </div>
+        {item.store_quantity > 0 && <Button className="mt-2 w-full" variant="secondary" render={<Link to="/shop/store" />}>Move to the shelves</Button>}
       </div>
       <div className="grid gap-2 surface p-5">
         <Button variant="outline" onClick={() => setLabels(true)}><Printer /> Print labels</Button>
@@ -222,22 +262,26 @@ function StockPanel({ item, onChange }: { item: ShopItem; onChange: () => void }
         {owner && <Button variant="ghost" disabled={busy} className="text-destructive hover:text-destructive" onClick={remove}><Trash2 /> Delete</Button>}
         <p className="text-xs text-muted-foreground">Parts with stock history can only be archived, so the history stays.</p>
       </div>
-      {mode && <AdjustDialog item={item} mode={mode} onClose={() => setMode(null)} onDone={onChange} />}
+      {mode && <AdjustDialog item={item} mode={mode} place={place} onClose={() => setMode(null)} onDone={onChange} />}
       {labels && <PrintLabelsDialog items={[item]} onClose={() => setLabels(false)} />}
     </aside>
   )
 }
 
-function AdjustDialog({ item, mode, onClose, onDone }: { item: ShopItem; mode: 'add' | 'remove' | 'set'; onClose: () => void; onDone: () => void }) {
+function AdjustDialog({ item, mode, place, onClose, onDone }: {
+  item: ShopItem; mode: 'add' | 'remove' | 'set'; place: 'shop' | 'store'; onClose: () => void; onDone: () => void
+}) {
   const options = REASONS.find((r) => r.mode === mode)!.reasons
-  const [qty, setQty] = useState(mode === 'set' ? String(item.quantity) : '')
+  const have = place === 'store' ? item.store_quantity : item.quantity
+  const [qty, setQty] = useState(mode === 'set' ? String(have) : '')
   const [reason, setReason] = useState<MovementReason>(options[0].value)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [busy, run] = useBusy()
   const n = Number(qty || 0)
-  const after = mode === 'add' ? item.quantity + n : mode === 'remove' ? item.quantity - n : n
-  const title = { add: 'Add stock', remove: 'Remove stock', set: 'Set the counted stock' }[mode]
+  const after = mode === 'add' ? have + n : mode === 'remove' ? have - n : n
+  const where = place === 'store' ? 'in the store' : 'on the shelves'
+  const title = { add: 'Add stock', remove: 'Remove stock', set: 'Set the counted stock' }[mode] + (place === 'store' ? ' (store)' : ' (shelves)')
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-sm">
@@ -246,8 +290,8 @@ function AdjustDialog({ item, mode, onClose, onDone }: { item: ShopItem; mode: '
           e.preventDefault()
           run(async () => {
             try {
-              await post(`/shop/items/${item.id}/adjust/`, { mode, quantity: n, reason, note })
-              toast.success(`Stock is now ${after}`)
+              await post(`/shop/items/${item.id}/adjust/`, { mode, quantity: n, reason, note, place })
+              toast.success(`Now ${packText(after, item)} ${where}`)
               onDone()
               onClose()
             } catch (err) {
@@ -255,8 +299,10 @@ function AdjustDialog({ item, mode, onClose, onDone }: { item: ShopItem; mode: '
             }
           })
         }}>
-          <Field label={mode === 'set' ? 'Pieces counted' : 'How many'} htmlFor="adj-qty" error={error}>
-            <Input id="adj-qty" type="number" inputMode="numeric" min="0" autoFocus value={qty} onChange={(e) => setQty(e.target.value)} />
+          <Field label={mode === 'set' ? 'Counted' : 'How many'} htmlFor="adj-qty" error={error}>
+            {item.box_size
+              ? <PackQtyInput id="adj-qty" sizes={item} value={n} onChange={(q) => setQty(String(q))} />
+              : <Input id="adj-qty" type="number" inputMode="numeric" min="0" autoFocus value={qty} onChange={(e) => setQty(e.target.value)} />}
           </Field>
           <Field label="Why" htmlFor="adj-reason">
             <NativeSelect id="adj-reason" value={reason} onChange={(e) => setReason(e.target.value as MovementReason)}>
@@ -264,7 +310,7 @@ function AdjustDialog({ item, mode, onClose, onDone }: { item: ShopItem; mode: '
             </NativeSelect>
           </Field>
           <Field label="Note" htmlFor="adj-note"><Input id="adj-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional, e.g. supplier invoice no." /></Field>
-          <p className="text-sm">{item.quantity} → <b className={cn(after < 0 && 'text-destructive')}>{after}</b> in stock</p>
+          <p className="text-sm">{packText(have, item)} → <b className={cn(after < 0 && 'text-destructive')}>{after < 0 ? after : packText(after, item)}</b> {where}</p>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={busy || after < 0 || (mode !== 'set' && n <= 0) || qty === ''}>Save</Button>
@@ -291,6 +337,7 @@ function History({ itemId }: { itemId: number }) {
           <li key={m.id} className="flex items-center gap-3 py-2">
             <span className={cn('w-12 text-right font-semibold tabular-nums', m.change > 0 ? 'text-green-700' : 'text-destructive')}>{m.change > 0 ? `+${m.change}` : m.change}</span>
             <span className="min-w-0 flex-1">
+              <span className={cn('mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase', m.place === 'store' ? 'bg-amber-100 text-amber-900' : 'bg-muted')}>{m.place === 'store' ? 'Store' : 'Shelves'}</span>
               {m.reason_display}{m.note && <span className="text-muted-foreground"> · {m.note}</span>}
               <span className="block text-xs text-muted-foreground">{dateTime(m.created_at)}{m.user_name && ` · ${m.user_name}`}</span>
             </span>

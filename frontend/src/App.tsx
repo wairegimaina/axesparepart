@@ -63,6 +63,7 @@ const ShopLayout = lazy(() => import('@/pages/shop/ShopLayout'))
 const ShopHome = lazy(() => import('@/pages/shop/ShopHome'))
 const ShopInventory = lazy(() => import('@/pages/shop/Inventory'))
 const ShopItemPage = lazy(() => import('@/pages/shop/ItemPage'))
+const ShopStore = lazy(() => import('@/pages/shop/Store'))
 const ShopImportExport = lazy(() => import('@/pages/shop/ImportExport'))
 const ShopCountList = lazy(() => import('@/pages/shop/Counts').then((m) => ({ default: m.CountList })))
 const ShopCountDetail = lazy(() => import('@/pages/shop/Counts').then((m) => ({ default: m.CountDetail })))
@@ -195,6 +196,7 @@ const router = createBrowserRouter([
           { path: 'inventory/new', element: <ShopItemPage /> },
           { path: 'inventory/import', element: <ShopImportExport /> },
           { path: 'inventory/:id', element: <ShopItemPage /> },
+          { path: 'store', element: <ShopStore /> },
           { path: 'counts', element: <ShopCountList /> },
           { path: 'counts/:id', element: <ShopCountDetail /> },
           { path: 'settings', element: <ShopSettingsPage /> },

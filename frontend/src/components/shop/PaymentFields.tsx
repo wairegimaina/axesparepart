@@ -1,4 +1,5 @@
 import { Input } from '@/components/ui/input'
+import { cleanCode, CodeInput } from './CodeInput'
 import { money } from '@/lib/format'
 import { PAYMENT_METHODS, type PaymentMethod } from '@/lib/shop'
 import { cn } from '@/lib/utils'
@@ -37,7 +38,7 @@ export function PaymentFields({ value, onChange, total, errors = {}, paying = fa
         ) : (
           <label className="grid gap-1 text-sm">
             <span>{value.method === 'mpesa' ? 'M-Pesa code' : 'Reference'}</span>
-            <Input value={value.reference} onChange={(e) => set({ reference: e.target.value.toUpperCase() })} placeholder={value.method === 'mpesa' ? 'e.g. SLK4H7XYZ' : ''} aria-invalid={!!errors.reference} />
+            <CodeInput mpesa={value.method === 'mpesa'} value={value.reference} onChange={(reference) => set({ reference })} placeholder={value.method === 'mpesa' ? 'e.g. SLK4H7XYZ' : ''} aria-invalid={!!errors.reference} />
           </label>
         )}
       </div>
@@ -53,5 +54,5 @@ export function PaymentFields({ value, onChange, total, errors = {}, paying = fa
 }
 
 export const toApiPayment = (p: PaymentDraft) => Number(p.amount || 0) > 0
-  ? { method: p.method, amount: p.amount, reference: p.method === 'cash' ? '' : p.reference, tendered: p.method === 'cash' && p.tendered ? p.tendered : undefined }
+  ? { method: p.method, amount: p.amount, reference: p.method === 'cash' ? '' : cleanCode(p.reference, p.method === 'mpesa'), tendered: p.method === 'cash' && p.tendered ? p.tendered : undefined }
   : null

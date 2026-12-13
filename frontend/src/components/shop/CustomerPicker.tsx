@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Field, useBusy } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { ApiError, get, post, qs } from '@/lib/api'
 import { money } from '@/lib/format'
@@ -29,7 +30,7 @@ export function CustomerPicker({ value, onChange }: { value: CustomerChoice; onC
     return (
       <div className="flex items-start justify-between gap-3 rounded-lg border bg-muted/40 p-3">
         <div className="min-w-0 text-sm">
-          <p className="font-medium">{c.display_name}</p>
+          <p className="font-medium">{c.display_name}{c.is_wholesale && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary uppercase">Wholesale</span>}</p>
           <p className="text-muted-foreground">{[c.business_name && c.name, c.phone].filter(Boolean).join(' · ')}</p>
           <p className="mt-1 text-xs">
             Owes <b>{money(c.balance)}</b>
@@ -49,7 +50,7 @@ export function CustomerPicker({ value, onChange }: { value: CustomerChoice; onC
             {results.data.results.map((r) => (
               <li key={r.id}>
                 <button type="button" className="flex w-full justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-muted" onClick={() => { onChange({ customer: r, name: '', phone: '' }); setSearch('') }}>
-                  <span><span className="font-medium">{r.display_name}</span> <span className="text-muted-foreground">{r.phone}</span></span>
+                  <span><span className="font-medium">{r.display_name}</span> <span className="text-muted-foreground">{r.phone}</span>{r.is_wholesale && <span className="ml-1.5 text-[11px] font-semibold text-primary uppercase">Wholesale</span>}</span>
                   {Number(r.balance) > 0 && <span className="text-xs text-amber-700">owes {money(r.balance)}</span>}
                 </button>
               </li>
@@ -70,7 +71,7 @@ export function CustomerPicker({ value, onChange }: { value: CustomerChoice; onC
 }
 
 export function NewCustomerDialog({ initial, onClose, onCreated }: { initial?: { name?: string; phone?: string }; onClose: () => void; onCreated: (c: ShopCustomer) => void }) {
-  const [form, setForm] = useState({ name: initial?.name ?? '', business_name: '', phone: initial?.phone ?? '', credit_limit: '0', payment_terms_days: '30' })
+  const [form, setForm] = useState({ name: initial?.name ?? '', business_name: '', phone: initial?.phone ?? '', credit_limit: '0', payment_terms_days: '30', is_wholesale: false })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, run] = useBusy()
   const up = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }))
@@ -98,6 +99,7 @@ export function NewCustomerDialog({ initial, onClose, onCreated }: { initial?: {
             <Field label="Credit limit (KES)" htmlFor="nc-limit" hint="0 = pays in full" error={errors.credit_limit}><Input id="nc-limit" type="number" min="0" value={form.credit_limit} onChange={up('credit_limit')} /></Field>
             <Field label="Days to pay" htmlFor="nc-days" error={errors.payment_terms_days}><Input id="nc-days" type="number" min="0" value={form.payment_terms_days} onChange={up('payment_terms_days')} /></Field>
           </div>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={form.is_wholesale} onCheckedChange={(v) => setForm((p) => ({ ...p, is_wholesale: !!v }))} /> Wholesale customer (gets wholesale prices)</label>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={busy}>Save customer</Button>

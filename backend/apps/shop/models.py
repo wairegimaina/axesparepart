@@ -19,6 +19,24 @@ from apps.catalogue.models import normalize_part_number
 from apps.core.models import TimeStampedModel
 
 
+def pack_text(pieces: int, box_size: int | None, carton_size: int | None) -> str:
+    """Pieces in words, by pack: "3 cartons, 4 boxes, 2 pcs". Plain "12 pcs" for parts without boxes."""
+    if not box_size or pieces <= 0:
+        return f"{pieces} pc{'' if pieces == 1 else 's'}"
+    out = []
+    rest = pieces
+    if carton_size:
+        cartons, rest = divmod(rest, box_size * carton_size)
+        if cartons:
+            out.append(f"{cartons} carton{'' if cartons == 1 else 's'}")
+    boxes, rest = divmod(rest, box_size)
+    if boxes:
+        out.append(f"{boxes} box{'' if boxes == 1 else 'es'}")
+    if rest:
+        out.append(f"{rest} pc{'' if rest == 1 else 's'}")
+    return ", ".join(out)
+
+
 class ShopSettings(models.Model):
     """Singleton: the shop's details (printed on documents) and printer setup."""
 
@@ -74,8 +92,14 @@ class ShopItem(TimeStampedModel):
     fits = models.TextField(blank=True, help_text="Bike models it fits, one per line.")
     location = models.CharField(max_length=60, blank=True, help_text="Shelf / bin, e.g. A3")
     cost_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), validators=[MinValueValidator(0)])
-    selling_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), validators=[MinValueValidator(0)])
-    quantity = models.IntegerField(default=0)
+    selling_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"), validators=[MinValueValidator(0)],
+                                        help_text="Retail price.")
+    wholesale_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)],
+                                          help_text="Price for wholesale customers. Empty = same as retail.")
+    quantity = models.IntegerField(default=0, help_text="Pieces on the shop shelves (what counter sales take from).")
+    store_quantity = models.IntegerField(default=0, help_text="Pieces in the store (back room), still in their boxes.")
+    box_size = models.PositiveIntegerField(null=True, blank=True, help_text="Pieces in one box. Empty = sold as pieces only.")
+    carton_size = models.PositiveIntegerField(null=True, blank=True, help_text="Boxes in one carton. Empty = no cartons.")
     reorder_level = models.PositiveIntegerField(default=0)
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
@@ -86,6 +110,10 @@ class ShopItem(TimeStampedModel):
         constraints = [
             models.UniqueConstraint(fields=["barcode"], condition=~Q(barcode=""), name="shop_item_unique_barcode"),
             models.CheckConstraint(condition=Q(quantity__gte=0), name="shop_item_quantity_not_negative"),
+            models.CheckConstraint(condition=Q(store_quantity__gte=0), name="shop_item_store_quantity_not_negative"),
+            models.CheckConstraint(condition=Q(box_size__isnull=True) | Q(box_size__gte=1), name="shop_item_box_size_positive"),
+            models.CheckConstraint(condition=Q(carton_size__isnull=True) | (Q(carton_size__gte=1) & Q(box_size__isnull=False)),
+                                   name="shop_item_carton_needs_box"),
         ]
 
     def save(self, *args, **kwargs):
@@ -99,6 +127,18 @@ class ShopItem(TimeStampedModel):
     @property
     def is_low(self) -> bool:
         return self.is_active and self.quantity <= self.reorder_level
+
+    @property
+    def carton_pieces(self) -> int | None:
+        return self.box_size * self.carton_size if self.box_size and self.carton_size else None
+
+    def packs(self, pieces: int) -> str:
+        """Pieces in words, by pack: "3 cartons, 4 boxes, 2 pcs"."""
+        return pack_text(pieces, self.box_size, self.carton_size)
+
+    def price(self, wholesale=False) -> Decimal:
+        """The shop price for this kind of sale: wholesale if asked and set, otherwise retail."""
+        return self.wholesale_price if wholesale and self.wholesale_price is not None else self.selling_price
 
     @property
     def scan_code(self) -> str:
@@ -160,8 +200,14 @@ class ShopStockMovement(models.Model):
         LOADED = "loaded", "Given to agent"
         UNLOADED = "unloaded", "Returned by agent"
         SENT_BACK = "sent_back", "Sent back to supplier"
+        MOVED = "moved", "Moved between store and shop"
+
+    class Place(models.TextChoices):
+        SHOP = "shop", "Shop"
+        STORE = "store", "Store"
 
     item = models.ForeignKey(ShopItem, on_delete=models.CASCADE, related_name="movements")
+    place = models.CharField(max_length=5, choices=Place.choices, default=Place.SHOP, help_text="Which stock changed.")
     change = models.IntegerField()
     quantity_after = models.IntegerField()
     reason = models.CharField(max_length=12, choices=Reason.choices)
@@ -214,6 +260,7 @@ class ShopCustomer(TimeStampedModel):
         help_text="Most they may owe at once. 0 = no credit; they pay in full.",
     )
     payment_terms_days = models.PositiveSmallIntegerField(default=30, help_text="Days to pay a credit sale.")
+    is_wholesale = models.BooleanField(default=False, help_text="Sales and quotations for them start at wholesale prices.")
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
@@ -259,6 +306,7 @@ class ShopSale(TimeStampedModel):
     discount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     total = models.DecimalField(max_digits=12, decimal_places=2)
     vat_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
+    wholesale = models.BooleanField(default=False, help_text="Priced from the wholesale price list.")
     amount_paid = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     cost_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     due_date = models.DateField(null=True, blank=True)
@@ -317,6 +365,7 @@ class ShopSaleLine(models.Model):
     unit_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     line_total = models.DecimalField(max_digits=12, decimal_places=2)
     returned_quantity = models.PositiveIntegerField(default=0)
+    from_store = models.BooleanField(default=False, help_text="Taken from the store (whole boxes), not the shop shelves.")
 
     class Meta:
         ordering = ["id"]
@@ -376,6 +425,7 @@ class ShopQuotation(TimeStampedModel):
     discount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     total = models.DecimalField(max_digits=12, decimal_places=2)
     vat_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
+    wholesale = models.BooleanField(default=False, help_text="Priced from the wholesale price list.")
     valid_until = models.DateField()
     notes = models.CharField(max_length=500, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
@@ -408,6 +458,7 @@ class ShopQuotationLine(models.Model):
     quantity = models.PositiveIntegerField()
     unit_price = models.DecimalField(max_digits=12, decimal_places=2)
     line_total = models.DecimalField(max_digits=12, decimal_places=2)
+    from_store = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["id"]
@@ -487,6 +538,7 @@ class ShopPurchaseLine(models.Model):
     line_total = models.DecimalField(max_digits=12, decimal_places=2)
     returned_quantity = models.PositiveIntegerField(default=0)
     order_line = models.ForeignKey("ShopPurchaseOrderLine", null=True, blank=True, on_delete=models.SET_NULL, related_name="received_lines")
+    to_store = models.BooleanField(default=False, help_text="Went into the store, not onto the shop shelves.")
 
     class Meta:
         ordering = ["id"]
@@ -607,8 +659,8 @@ class ShopAgent(TimeStampedModel):
     """A field sales agent: takes stock out for the day, sells from the phone app, brings the rest back."""
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="shop_agent")
-    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"),
-                                          validators=[MinValueValidator(0)], help_text="% of what they sell.")
+    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)],
+                                          help_text="% of what they sell. Empty = the field agent % in the main Settings.")
     can_discount = models.BooleanField(default=False)
     max_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"),
                                                validators=[MinValueValidator(0)])
@@ -625,6 +677,14 @@ class ShopAgent(TimeStampedModel):
     @property
     def name(self) -> str:
         return str(self)
+
+    @property
+    def rate(self) -> Decimal:
+        """The commission % they earn now: their own, or the one in the main Settings."""
+        if self.commission_rate is not None:
+            return self.commission_rate
+        from apps.core.models import MarketplaceSettings
+        return MarketplaceSettings.load().agent_commission_percent
 
 
 class AgentLoad(TimeStampedModel):

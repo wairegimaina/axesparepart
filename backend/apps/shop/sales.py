@@ -42,14 +42,21 @@ class Line:
     part_number: str
     quantity: int
     unit_price: Decimal
+    list_price: Decimal | None = None  # the shop's price for this kind of sale (retail or wholesale)
+    from_store: bool = False  # whole boxes from the store, not pieces off the shelves
+
+    @property
+    def place(self) -> str:
+        return services.STORE if self.from_store else services.SHOP
 
     @property
     def total(self) -> Decimal:
         return (self.unit_price * self.quantity).quantize(CENT)
 
 
-def parse_lines(raw: list[dict]) -> list[Line]:
-    """[{item_id?, description?, quantity, unit_price?}] → Lines. Stock parts default to the shop price."""
+def parse_lines(raw: list[dict], wholesale=False) -> list[Line]:
+    """[{item_id?, description?, quantity, unit_price?}] → Lines. Stock parts default to the shop price
+    (the wholesale price on a wholesale sale, where the part has one)."""
     if not raw:
         raise ValidationError({"lines": "Add at least one part."})
     ids = [r.get("item_id") for r in raw if r.get("item_id")]
@@ -71,7 +78,7 @@ def parse_lines(raw: list[dict]) -> list[Line]:
         if price_raw in (None, ""):
             if item is None:
                 raise ValidationError({"lines": f"Line {n}: enter a price."})
-            price = item.selling_price
+            price = item.price(wholesale)
         else:
             try:
                 price = Decimal(str(price_raw)).quantize(CENT)
@@ -83,7 +90,8 @@ def parse_lines(raw: list[dict]) -> list[Line]:
         if not description:
             raise ValidationError({"lines": f"Line {n}: describe the item."})
         part_number = (r.get("part_number") or (item.part_number if item else ""))[:80]
-        lines.append(Line(item, description, part_number, qty, price))
+        from_store = bool(r.get("from_store")) and item is not None
+        lines.append(Line(item, description, part_number, qty, price, item.price(wholesale) if item else price, from_store))
     return lines
 
 
@@ -120,7 +128,7 @@ def customer_balance(customer: ShopCustomer, lock=False) -> Decimal:
 
 @transaction.atomic
 def create_sale(*, user, lines: list[Line], customer: ShopCustomer | None = None, customer_name="", customer_phone="",
-                discount=0, payment: dict | None = None, notes="", sold_at=None) -> ShopSale:
+                discount=0, payment: dict | None = None, notes="", sold_at=None, wholesale=False) -> ShopSale:
     subtotal, discount, total = _totals(lines, discount)
     paid = _money((payment or {}).get("amount"), "amount") if payment else ZERO
     if paid > total:
@@ -142,16 +150,17 @@ def create_sale(*, user, lines: list[Line], customer: ShopCustomer | None = None
         customer_name=(customer.business_name or customer.name) if customer else customer_name.strip()[:150],
         customer_phone=(customer.phone if customer else customer_phone.strip()[:20]),
         subtotal=subtotal, discount=discount, total=total, vat_rate=_vat_rate(), notes=notes[:500], sold_by=user,
-        sold_at=sold_at or timezone.now(),
+        wholesale=bool(wholesale), sold_at=sold_at or timezone.now(),
         due_date=(timezone.localdate() + timedelta(days=customer.payment_terms_days)) if owing > 0 else None,
     )
-    # Take stock off, part by part (lock items in id order to avoid deadlocks).
+    # Take stock off, part by part, from the shelves or the store (lock items in id order to avoid deadlocks).
     need = defaultdict(int)
     for ln in lines:
         if ln.item:
-            need[ln.item.id] += ln.quantity
-    locked = {i.id: i for i in ShopItem.objects.select_for_update().filter(id__in=need).order_by("id")}
-    short = [f"{locked[i].name}: {locked[i].quantity} in stock" for i, q in need.items() if locked[i].quantity < q]
+            need[(ln.item.id, ln.place)] += ln.quantity
+    locked = {i.id: i for i in ShopItem.objects.select_for_update().filter(id__in={k[0] for k in need}).order_by("id")}
+    short = [f"{locked[i].name}: {locked[i].packs(getattr(locked[i], services.FIELD[pl]))} {'in the store' if pl == services.STORE else 'on the shelves'}"
+             for (i, pl), q in need.items() if getattr(locked[i], services.FIELD[pl]) < q]
     if short:
         raise ValidationError({"lines": "Not enough stock. " + "; ".join(short)})
     cost_total = ZERO
@@ -160,11 +169,11 @@ def create_sale(*, user, lines: list[Line], customer: ShopCustomer | None = None
         cost_total += cost * ln.quantity
         ShopSaleLine.objects.create(
             sale=sale, item=ln.item, description=ln.description, part_number=ln.part_number, quantity=ln.quantity,
-            list_price=ln.item.selling_price if ln.item else ln.unit_price, unit_price=ln.unit_price, unit_cost=cost,
-            line_total=ln.total,
+            list_price=ln.list_price if ln.list_price is not None else (ln.item.price(wholesale) if ln.item else ln.unit_price), unit_price=ln.unit_price, unit_cost=cost,
+            line_total=ln.total, from_store=ln.from_store,
         )
-    for item_id, qty in need.items():
-        services.adjust(locked[item_id], -qty, ShopStockMovement.Reason.SOLD, user, sale.number)
+    for (item_id, place), qty in sorted(need.items()):
+        services.adjust(locked[item_id], -qty, ShopStockMovement.Reason.SOLD, user, sale.number, place=place)
     sale.cost_total = cost_total.quantize(CENT)
     sale.save(update_fields=["cost_total"])
     if paid > 0:
@@ -258,14 +267,15 @@ def cancel_sale(sale: ShopSale, user, reason: str) -> ShopSale:
         raise ValidationError("Parts were already returned from this sale. Return the rest instead of cancelling.")
     back = defaultdict(int)
     for ln in sale.lines.exclude(item=None):
-        back[ln.item_id] += ln.quantity
+        back[(ln.item_id, services.STORE if ln.from_store else services.SHOP)] += ln.quantity
     if sale.load_id:
         # Sold by an agent: the parts go back to the agent's load, not the shelf.
         if sale.load.status not in ("out", "submitted"):
             raise ValidationError("This agent's day is already checked in, so the sale can't be cancelled now.")
         back = {}
-    for item in ShopItem.objects.select_for_update().filter(id__in=back).order_by("id"):
-        services.adjust(item, back[item.id], ShopStockMovement.Reason.CANCELLED, user, sale.number)
+    items = {i.id: i for i in ShopItem.objects.select_for_update().filter(id__in={k[0] for k in back}).order_by("id")}
+    for (item_id, place), qty in sorted(back.items()):
+        services.adjust(items[item_id], qty, ShopStockMovement.Reason.CANCELLED, user, sale.number, place=place)
     sale.status = ShopSale.Status.CANCELLED
     sale.cancelled_at = timezone.now()
     sale.cancelled_by = user
@@ -338,9 +348,10 @@ def return_sale(*, sale: ShopSale, user, lines: list[dict], reason: str, refund:
         ln.returned_quantity += q
         ln.save(update_fields=["returned_quantity"])
         if restock:
-            back[ln.item_id] += q
-    for item in ShopItem.objects.select_for_update().filter(id__in=back).order_by("id"):
-        services.adjust(item, back[item.id], ShopStockMovement.Reason.RETURNED, user, f"{ret.number} ({sale.number})")
+            back[(ln.item_id, services.STORE if ln.from_store else services.SHOP)] += q
+    items = {i.id: i for i in ShopItem.objects.select_for_update().filter(id__in={k[0] for k in back}).order_by("id")}
+    for (item_id, place), qty in sorted(back.items()):
+        services.adjust(items[item_id], qty, ShopStockMovement.Reason.RETURNED, user, f"{ret.number} ({sale.number})", place=place)
     sale.total = new_total
     sale.returned_total += value
     sale.cost_total -= cost_back
@@ -351,12 +362,12 @@ def return_sale(*, sale: ShopSale, user, lines: list[dict], reason: str, refund:
 
 @transaction.atomic
 def save_quotation(*, user, lines: list[Line], quotation: ShopQuotation | None = None, customer=None, customer_name="",
-                   customer_phone="", discount=0, valid_until=None, notes="") -> ShopQuotation:
+                   customer_phone="", discount=0, valid_until=None, notes="", wholesale=False) -> ShopQuotation:
     subtotal, discount, total = _totals(lines, discount)
     fields = dict(
         customer=customer, customer_name=(customer.business_name or customer.name) if customer else customer_name.strip()[:150],
         customer_phone=customer.phone if customer else customer_phone.strip()[:20],
-        subtotal=subtotal, discount=discount, total=total, vat_rate=_vat_rate(), notes=notes[:500],
+        subtotal=subtotal, discount=discount, total=total, vat_rate=_vat_rate(), notes=notes[:500], wholesale=bool(wholesale),
         valid_until=valid_until or ShopQuotation.default_valid_until(),
     )
     if quotation is None:
@@ -370,7 +381,7 @@ def save_quotation(*, user, lines: list[Line], quotation: ShopQuotation | None =
         quotation.lines.all().delete()
     ShopQuotationLine.objects.bulk_create([
         ShopQuotationLine(quotation=quotation, item=ln.item, description=ln.description, part_number=ln.part_number,
-                          quantity=ln.quantity, unit_price=ln.unit_price, line_total=ln.total)
+                          quantity=ln.quantity, unit_price=ln.unit_price, line_total=ln.total, from_store=ln.from_store)
         for ln in lines
     ])
     return quotation
@@ -381,8 +392,9 @@ def convert_quotation(q: ShopQuotation, user, payment: dict | None = None) -> Sh
     q = ShopQuotation.objects.select_for_update().get(pk=q.pk)
     if q.status in (ShopQuotation.Status.CONVERTED, ShopQuotation.Status.DECLINED):
         raise ValidationError(f"This quotation is {q.get_status_display().lower()}.")
-    lines = [Line(ln.item, ln.description, ln.part_number, ln.quantity, ln.unit_price) for ln in q.lines.select_related("item")]
-    sale = create_sale(user=user, lines=lines, customer=q.customer, customer_name=q.customer_name,
+    lines = [Line(ln.item, ln.description, ln.part_number, ln.quantity, ln.unit_price, from_store=ln.from_store and ln.item_id is not None)
+             for ln in q.lines.select_related("item")]
+    sale = create_sale(user=user, lines=lines, customer=q.customer, customer_name=q.customer_name, wholesale=q.wholesale,
                        customer_phone=q.customer_phone, discount=q.discount, payment=payment,
                        notes=f"From quotation {q.number}" + (f". {q.notes}" if q.notes else ""))
     q.status = ShopQuotation.Status.CONVERTED

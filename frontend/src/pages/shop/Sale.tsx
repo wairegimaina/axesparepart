@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { PageHeader, useBusy } from '@/components/common'
 import { CustomerPicker, walkIn, type CustomerChoice } from '@/components/shop/CustomerPicker'
 import { DocActions } from '@/components/shop/DocPaper'
-import { cartTotals, LineEditor, toApiLines, type CartLine } from '@/components/shop/LineEditor'
+import { cartTotals, LineEditor, PriceListSwitch, repriceLines, toApiLines, type CartLine } from '@/components/shop/LineEditor'
 import { emptyPayment, PaymentFields, toApiPayment, type PaymentDraft } from '@/components/shop/PaymentFields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -18,6 +18,7 @@ export default function Sale() {
   const qc = useQueryClient()
   const [lines, setLines] = useState<CartLine[]>([])
   const [customer, setCustomer] = useState<CustomerChoice>(walkIn)
+  const [wholesale, setWholesale] = useState(false)
   const [discount, setDiscount] = useState('')
   const [payment, setPayment] = useState<PaymentDraft>(emptyPayment)
   const [amountTouched, setAmountTouched] = useState(false)
@@ -29,14 +30,21 @@ export default function Sale() {
   // Unless the cashier typed an amount, they're paying the full total.
   const pay = amountTouched ? payment : { ...payment, amount: t.total ? String(t.total) : '' }
 
+  const switchPrices = (w: boolean) => {
+    if (w === wholesale) return
+    setWholesale(w)
+    setLines((cur) => repriceLines(cur, w))
+  }
+  // A wholesale customer gets wholesale prices; the cashier can still switch.
+  const pickCustomer = (c: CustomerChoice) => { setCustomer(c); switchPrices(!!c.customer?.is_wholesale) }
   const reset = () => {
-    setLines([]); setCustomer(walkIn()); setDiscount(''); setPayment(emptyPayment()); setAmountTouched(false); setNotes(''); setErrors({}); setDone(null)
+    setLines([]); setCustomer(walkIn()); setWholesale(false); setDiscount(''); setPayment(emptyPayment()); setAmountTouched(false); setNotes(''); setErrors({}); setDone(null)
   }
   const complete = () => run(async () => {
     setErrors({})
     try {
       const sale = await post<SaleDetail>('/shop/sales/', {
-        lines: toApiLines(lines), discount: discount || '0', notes,
+        lines: toApiLines(lines), discount: discount || '0', notes, wholesale,
         customer_id: customer.customer?.id, customer_name: customer.name, customer_phone: customer.phone,
         payment: toApiPayment(pay),
       })
@@ -74,14 +82,15 @@ export default function Sale() {
       <PageHeader title="Counter sale" description="Scan parts to add them. Scan again for one more." />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="surface p-4">
-          <LineEditor lines={lines} onChange={setLines} checkStock />
+          <LineEditor lines={lines} onChange={setLines} checkStock wholesale={wholesale} />
           {errors.lines && <p className="mt-2 text-sm text-destructive">{errors.lines}</p>}
         </section>
         <aside className="grid content-start gap-4">
           <section className="grid gap-2 surface p-4">
             <h2 className="text-sm font-semibold">Customer</h2>
-            <CustomerPicker value={customer} onChange={setCustomer} />
+            <CustomerPicker value={customer} onChange={pickCustomer} />
             {errors.customer && <p className="text-sm text-destructive">{errors.customer}</p>}
+            <PriceListSwitch wholesale={wholesale} onChange={switchPrices} />
           </section>
           <section className="grid gap-3 surface p-4">
             <dl className="grid gap-1 text-sm">

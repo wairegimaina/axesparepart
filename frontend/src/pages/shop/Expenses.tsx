@@ -7,6 +7,7 @@ import { useListParams } from '@/components/shop/ShopBits'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { cleanCode, CodeInput } from '@/components/shop/CodeInput'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useMe } from '@/hooks/useAuth'
 import { ApiError, del, get, post, qs } from '@/lib/api'
@@ -89,14 +90,14 @@ function ExpenseDialog({ cats, onClose, onDone }: { cats: { value: string; label
           <Field label="Kind" htmlFor="ex-cat"><NativeSelect id="ex-cat" value={f.category} onChange={up('category')}>{cats.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</NativeSelect></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Paid by" htmlFor="ex-method"><NativeSelect id="ex-method" value={f.method} onChange={up('method')}>{PAYMENT_METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</NativeSelect></Field>
-            <Field label="Reference" htmlFor="ex-ref"><Input id="ex-ref" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Reference" htmlFor="ex-ref"><CodeInput id="ex-ref" mpesa={f.method === 'mpesa'} value={f.reference} onChange={(reference) => setF({ ...f, reference })} /></Field>
           </div>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button disabled={busy || !f.description.trim() || !Number(f.amount)} onClick={() => run(async () => {
             setErrors({})
-            try { await post('/shop/expenses/', f); toast.success('Expense added'); onDone(); onClose() } catch (e) {
+            try { await post('/shop/expenses/', { ...f, reference: cleanCode(f.reference, f.method === 'mpesa') }); toast.success('Expense added'); onDone(); onClose() } catch (e) {
               if (e instanceof ApiError) setErrors(e.fields)
               toast.error((e as Error).message)
             }

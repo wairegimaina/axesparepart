@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { EmptyState, Field, Loading, NativeSelect, PageHeader, Pager, useBusy } from '@/components/common'
+import { cleanCode, CodeInput } from '@/components/shop/CodeInput'
+import { packText, PackQtyInput } from '@/components/shop/Packs'
 import { emptyPayment, PaymentFields, toApiPayment } from '@/components/shop/PaymentFields'
 import { PrintLabelsDialog } from '@/components/shop/PrintLabelsDialog'
 import { ScanInput } from '@/components/shop/ScanInput'
@@ -81,15 +83,27 @@ interface InLine {
   old_selling: string | null
   order_line_id?: number
   ordered?: number
+  /** Pack sizes (pieces in a box, boxes in a carton), as typed. Changing them updates the part. */
+  box_size: string
+  carton_size: string
+  old_box: string
+  old_carton: string
+  store: number | null
 }
+
+const sizeText = (n: number | null | undefined) => (n ? String(n) : '')
+const lineSizes = (l: InLine) => ({ box_size: Number(l.box_size) || null, carton_size: Number(l.box_size) && Number(l.carton_size) ? Number(l.carton_size) : null })
 
 let seq = 0
 const fromItem = (i: ShopItem): InLine => ({
   key: `r${++seq}`, item_id: i.id, name: i.name, part_number: i.part_number, barcode: '', stock: i.quantity, quantity: 1,
   unit_cost: Number(i.cost_price) ? i.cost_price : '', selling_price: i.selling_price, old_selling: i.selling_price,
+  box_size: sizeText(i.box_size), carton_size: sizeText(i.carton_size), old_box: sizeText(i.box_size), old_carton: sizeText(i.carton_size),
+  store: i.store_quantity,
 })
 const newPart = (name: string, barcode = ''): InLine => ({
   key: `r${++seq}`, item_id: null, name, part_number: '', barcode, stock: null, quantity: 1, unit_cost: '', selling_price: '', old_selling: null,
+  box_size: '', carton_size: '', old_box: '', old_carton: '', store: null,
 })
 
 /** Receive a delivery: scan what came in, type the buying prices, and it all goes on the shelf. ?order= receives against an order. */
@@ -106,6 +120,8 @@ function fromOrder(o: OrderDetail): InLine[] {
     key: `r${++seq}`, item_id: l.item_id, name: l.description, part_number: l.part_number, barcode: l.barcode, stock: null,
     quantity: l.quantity - l.received, unit_cost: Number(l.unit_cost) ? l.unit_cost : '', selling_price: l.selling_price ?? '',
     old_selling: l.selling_price, order_line_id: l.id, ordered: l.quantity - l.received,
+    box_size: sizeText(l.box_size), carton_size: sizeText(l.carton_size), old_box: sizeText(l.box_size), old_carton: sizeText(l.carton_size),
+    store: null,
   }))
 }
 
@@ -120,6 +136,8 @@ function ReceiveForm({ order }: { order?: OrderDetail }) {
   const [day, setDay] = useState(() => new Date().toLocaleDateString('en-CA'))
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<InLine[]>(() => (order ? fromOrder(order) : []))
+  // Deliveries go into the store (still boxed) unless they go straight onto the shelves.
+  const [toStore, setToStore] = useState(true)
   const [paidNow, setPaidNow] = useState(false)
   const [pay, setPay] = useState(() => emptyPayment())
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -158,15 +176,17 @@ function ReceiveForm({ order }: { order?: OrderDetail }) {
     setErrors({})
     try {
       const p = await post<Purchase>('/shop/purchases/', {
-        supplier_id: supplierId ? Number(supplierId) : null, supplier_ref: ref, received_on: day, notes, order_id: order?.id,
+        supplier_id: supplierId ? Number(supplierId) : null, supplier_ref: ref, received_on: day, notes, order_id: order?.id, to_store: toStore,
         lines: lines.map((l) => ({
           order_line_id: l.order_line_id, item_id: l.item_id, name: l.name, part_number: l.part_number, barcode: l.barcode, quantity: l.quantity, unit_cost: l.unit_cost,
           selling_price: l.item_id && l.selling_price === l.old_selling ? undefined : l.selling_price,
+          box_size: l.box_size !== l.old_box || !l.item_id ? lineSizes(l).box_size : undefined,
+          carton_size: l.carton_size !== l.old_carton || !l.item_id ? lineSizes(l).carton_size : undefined,
         })),
         payment: paidNow ? toApiPayment(pay) : null,
       })
       qc.invalidateQueries({ queryKey: ['shop'] })
-      toast.success(`${p.number}: stock added`)
+      toast.success(`${p.number}: stock added ${toStore ? 'to the store' : 'to the shelves'}`)
       navigate(`/shop/purchases/${p.id}?labels=1`, { replace: true })
     } catch (e) {
       if (e instanceof ApiError) setErrors(e.fields)
@@ -220,14 +240,27 @@ function ReceiveForm({ order }: { order?: OrderDetail }) {
                             <Input value={l.barcode} placeholder="Barcode (optional)" aria-label="Barcode" onChange={(e) => set(l.key, { barcode: e.target.value })} />
                           </div>
                         )}
-                        <p className="text-xs text-muted-foreground">{l.ordered !== undefined && <span className="mr-1 rounded bg-primary/10 px-1 text-primary">ordered {l.ordered}</span>}{l.item_id ? [l.part_number, l.stock !== null && `${l.stock} in stock now`].filter(Boolean).join(' · ') : 'New part: gets its own code and label'}</p>
+                        <p className="text-xs text-muted-foreground">{l.ordered !== undefined && <span className="mr-1 rounded bg-primary/10 px-1 text-primary">ordered {l.ordered}</span>}{l.item_id ? [l.part_number, l.stock !== null && `${l.stock} on shelves`, l.store ? `${packText(l.store, lineSizes(l))} in store` : null].filter(Boolean).join(' · ') : 'New part: gets its own code and label'}</p>
                       </div>
                       <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${l.name || 'line'}`} onClick={() => setLines(lines.filter((x) => x.key !== l.key))}><Trash2 /></Button>
                     </div>
-                    <div className="grid grid-cols-3 gap-2 text-sm">
-                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Quantity</span>
-                        <Input type="number" min={1} inputMode="numeric" value={l.quantity} aria-label="Quantity" onChange={(e) => set(l.key, { quantity: Math.max(1, Number(e.target.value) || 1) })} /></label>
-                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Cost each</span>
+                    <div className="flex flex-wrap items-end gap-2 text-sm">
+                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Pcs in a box</span>
+                        <Input type="number" min={1} inputMode="numeric" className="w-24" value={l.box_size} placeholder="none" aria-label="Pieces in a box"
+                          onChange={(e) => set(l.key, { box_size: e.target.value })} /></label>
+                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Boxes in a carton</span>
+                        <Input type="number" min={1} inputMode="numeric" className="w-24" value={l.box_size ? l.carton_size : ''} disabled={!l.box_size} placeholder="none" aria-label="Boxes in a carton"
+                          onChange={(e) => set(l.key, { carton_size: e.target.value })} /></label>
+                      {(l.box_size !== l.old_box || l.carton_size !== l.old_carton) && l.item_id && <span className="pb-2 text-xs text-amber-700">Updates the part's pack size</span>}
+                    </div>
+                    <div className="grid gap-1 text-sm">
+                      <span className="text-xs text-muted-foreground">How many came</span>
+                      {lineSizes(l).box_size
+                        ? <PackQtyInput key={`${l.box_size}-${l.carton_size}`} sizes={lineSizes(l)} value={l.quantity} onChange={(q) => set(l.key, { quantity: q })} />
+                        : <Input type="number" min={1} inputMode="numeric" className="w-28" value={l.quantity} aria-label="Quantity" onChange={(e) => set(l.key, { quantity: Math.max(1, Number(e.target.value) || 1) })} />}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-sm">
+                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Cost per piece</span>
                         <Input type="number" min={0} step="any" inputMode="decimal" value={l.unit_cost} aria-label="Buying price each" onChange={(e) => set(l.key, { unit_cost: e.target.value })} /></label>
                       <label className="grid gap-1"><span className="text-xs text-muted-foreground">Selling price</span>
                         <Input type="number" min={0} step="any" inputMode="decimal" value={l.selling_price} aria-label="Selling price"
@@ -260,14 +293,26 @@ function ReceiveForm({ order }: { order?: OrderDetail }) {
               <Field label="Date received" htmlFor="rs-day" error={errors.received_on}><Input id="rs-day" type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>
             </div>
             <Field label="Note" htmlFor="rs-notes"><Input id="rs-notes" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium">Put it into</span>
+              <div className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1" role="radiogroup" aria-label="Put the delivery into">
+                {([true, false] as const).map((s) => (
+                  <button key={String(s)} type="button" role="radio" aria-checked={toStore === s} onClick={() => setToStore(s)}
+                    className={cn('rounded-md px-3 py-1.5 text-sm font-medium', toStore === s ? 'bg-primary text-primary-foreground shadow-xs' : 'hover:bg-card')}>
+                    {s ? 'Store (boxed)' : 'Shop shelves'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">{toStore ? 'Move it to the shelves later from Store.' : 'Ready to sell at the counter straight away.'}</p>
+            </div>
           </section>
           <section className="grid gap-3 surface p-4">
             <div className="flex justify-between text-xl font-semibold"><span>Total</span><span className="figure">{money(total)}</span></div>
-            <p className="text-xs text-muted-foreground">{(n => `${n} piece${n === 1 ? '' : 's'}`)(lines.reduce((a, l) => a + l.quantity, 0))}</p>
+            <p className="text-xs text-muted-foreground">{(n => `${n} piece${n === 1 ? '' : 's'}`)(lines.reduce((a, l) => a + l.quantity, 0))} · into the {toStore ? 'store' : 'shop shelves'}</p>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paidNow} onChange={(e) => { setPaidNow(e.target.checked); setPay(emptyPayment(e.target.checked ? String(total) : '')) }} /> Paid some or all of it now</label>
             {paidNow ? <PaymentFields paying value={pay} onChange={setPay} total={total} errors={errors} />
               : <p className="text-sm text-amber-700">The whole {money(total)} goes on what you owe this supplier.</p>}
-            <Button size="lg" disabled={busy || !lines.length || !supplierId} onClick={save}>Add to stock</Button>
+            <Button size="lg" disabled={busy || !lines.length || !supplierId || lines.some((l) => l.quantity < 1)} onClick={save}>{toStore ? 'Add to the store' : 'Add to the shelves'}</Button>
           </section>
         </aside>
       </div>
@@ -433,7 +478,7 @@ function SendBackDialog({ d, onClose, onDone }: { d: Purchase; onClose: () => vo
                 </NativeSelect>
               </Field>
               {method !== 'credit' && <Field label={method === 'mpesa' ? 'M-Pesa code' : 'Reference'} htmlFor="sb-ref" error={errors.reference}>
-                <Input id="sb-ref" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} />
+                <CodeInput id="sb-ref" mpesa={method === 'mpesa'} value={reference} onChange={setReference} />
               </Field>}
             </div>
           )}
@@ -446,7 +491,7 @@ function SendBackDialog({ d, onClose, onDone }: { d: Purchase; onClose: () => vo
             try {
               await post(`/shop/purchases/${d.id}/return/`, {
                 reason, lines: picked.map((l) => ({ purchase_line_id: l.id, quantity: qty[l.id] })),
-                refund: refund > 0 ? { method, reference } : undefined,
+                refund: refund > 0 ? { method, reference: cleanCode(reference, method === 'mpesa') } : undefined,
               })
               toast.success('Sent back. Stock updated.')
               onDone()

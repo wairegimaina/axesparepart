@@ -61,7 +61,7 @@ def search_items(qs, term: str):
 
 class ShopItemViewSet(viewsets.ModelViewSet):
     """
-    The shop's parts. Filters: ?search=, ?status=active (default) | archived | all, ?low=1, ?category=<id>,
+    The shop's parts. Filters: ?search=, ?status=active (default) | archived | all, ?low=1, ?in_store=1, ?category=<id>,
     ?ordering=name | -quantity | quantity | location | -updated_at | selling_price.
     Stock changes only through /adjust/ (or a stock count), so every change has a reason.
     """
@@ -73,7 +73,8 @@ class ShopItemViewSet(viewsets.ModelViewSet):
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     http_method_names = ["get", "post", "patch", "delete"]
     filter_backends = []  # filtering is done by hand below
-    ORDERINGS = {"name", "-quantity", "quantity", "location", "-updated_at", "selling_price", "-selling_price", "code"}
+    ORDERINGS = {"name", "-quantity", "quantity", "location", "-updated_at", "selling_price", "-selling_price", "code",
+                 "store_quantity", "-store_quantity"}
 
     def get_queryset(self):
         qs = ShopItem.objects.select_related("category", "product").prefetch_related("product__images")
@@ -87,6 +88,8 @@ class ShopItemViewSet(viewsets.ModelViewSet):
             qs = qs.filter(is_active=False)
         if p.get("low") in ("1", "true"):
             qs = qs.filter(is_active=True, quantity__lte=F("reorder_level"))
+        if p.get("in_store") in ("1", "true"):
+            qs = qs.filter(store_quantity__gt=0)
         if p.get("category"):
             qs = qs.filter(category_id=p["category"])
         qs = search_items(qs, p.get("search", ""))
@@ -95,16 +98,20 @@ class ShopItemViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         opening = serializer.validated_data.pop("opening_quantity", 0)
+        opening_store = serializer.validated_data.pop("opening_store_quantity", 0)
         if "reorder_level" not in serializer.validated_data:
             serializer.validated_data["reorder_level"] = ShopSettings.load().default_reorder_level
         with transaction.atomic():
             item = serializer.save(created_by=self.request.user)
             if opening:
                 services.adjust(item, opening, R.OPENING, self.request.user)
+            if opening_store:
+                services.adjust(item, opening_store, R.OPENING, self.request.user, place=services.STORE)
         audit(self.request, "shop.item_added", item, name=item.name)
 
     def perform_update(self, serializer):
         serializer.validated_data.pop("opening_quantity", None)
+        serializer.validated_data.pop("opening_store_quantity", None)
         item = serializer.save()
         audit(self.request, "shop.item_edited", item, fields=sorted(self.request.data.keys()))
 
@@ -124,11 +131,34 @@ class ShopItemViewSet(viewsets.ModelViewSet):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         if d["mode"] == "set":
-            services.set_quantity(item, d["quantity"], d["reason"], request.user, d["note"])
+            services.set_quantity(item, d["quantity"], d["reason"], request.user, d["note"], place=d["place"])
         else:
-            services.adjust(item, d["quantity"] if d["mode"] == "add" else -d["quantity"], d["reason"], request.user, d["note"])
+            services.adjust(item, d["quantity"] if d["mode"] == "add" else -d["quantity"], d["reason"], request.user, d["note"],
+                            place=d["place"])
         item.refresh_from_db()
         return Response(self.get_serializer(item).data)
+
+    @action(detail=False, methods=["post"])
+    def move(self, request):
+        """Move stock between the store and the shop shelves.
+        Body: {to: "shop" | "store", note?, lines: [{item_id, quantity}]} (quantity in pieces)."""
+        d = request.data
+        raw = d.get("lines") or []
+        items = {i.id: i for i in ShopItem.objects.filter(id__in=[r.get("item_id") for r in raw if r.get("item_id")])}
+        lines = []
+        for n, r in enumerate(raw, start=1):
+            item = items.get(int(r.get("item_id") or 0))
+            if item is None:
+                raise ValidationError({"lines": f"Line {n}: that part no longer exists."})
+            try:
+                qty = int(r.get("quantity") or 0)
+            except (TypeError, ValueError):
+                raise ValidationError({"lines": f"{item.name}: quantity must be a whole number."})
+            lines.append((item, qty))
+        moved = services.move(lines, d.get("to", services.SHOP), request.user, str(d.get("note") or "")[:200])
+        for item, qty in lines:
+            audit(request, "shop.stock_moved", item, to=d.get("to"), quantity=qty)
+        return Response(self.get_serializer(ShopItem.objects.filter(id__in=[i.id for i in moved]), many=True).data)
 
     @action(detail=True, methods=["get"])
     def movements(self, request, pk=None):
@@ -150,8 +180,9 @@ class ShopItemViewSet(viewsets.ModelViewSet):
         totals = active.aggregate(
             parts=Count("id"),
             units=Sum("quantity"),
-            cost_value=Sum(ExpressionWrapper(F("quantity") * F("cost_price"), output_field=money)),
-            selling_value=Sum(ExpressionWrapper(F("quantity") * F("selling_price"), output_field=money)),
+            store_units=Sum("store_quantity"),
+            cost_value=Sum(ExpressionWrapper((F("quantity") + F("store_quantity")) * F("cost_price"), output_field=money)),
+            selling_value=Sum(ExpressionWrapper((F("quantity") + F("store_quantity")) * F("selling_price"), output_field=money)),
             low=Count("id", filter=Q(quantity__lte=F("reorder_level"))),
             out=Count("id", filter=Q(quantity=0)),
         )

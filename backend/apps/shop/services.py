@@ -12,30 +12,62 @@ from .models import ShopItem, ShopStockMovement, StockCount, StockCountLine
 R = ShopStockMovement.Reason
 
 
+SHOP, STORE = ShopStockMovement.Place.SHOP, ShopStockMovement.Place.STORE
+FIELD = {SHOP: "quantity", STORE: "store_quantity"}
+
+
 @transaction.atomic
-def adjust(item: ShopItem, change: int, reason: str, user, note: str = "", stock_count=None) -> ShopStockMovement | None:
-    """Add (positive) or take away (negative) stock. Stock can't go below zero."""
+def adjust(item: ShopItem, change: int, reason: str, user, note: str = "", stock_count=None,
+           place: str = SHOP) -> ShopStockMovement | None:
+    """Add (positive) or take away (negative) stock, on the shop shelves or in the store. Never below zero."""
     if change == 0:
         return None
+    if place not in FIELD:
+        raise ValidationError({"place": "Choose the shop or the store."})
+    field = FIELD[place]
     locked = ShopItem.objects.select_for_update().get(pk=item.pk)
-    new_qty = locked.quantity + change
+    have = getattr(locked, field)
+    new_qty = have + change
     if new_qty < 0:
-        raise ValidationError({"quantity": f"Only {locked.quantity} in stock; can't take away {-change}."})
-    locked.quantity = new_qty
-    locked.save(update_fields=["quantity", "updated_at"])
-    item.quantity = new_qty
+        where = "in the store" if place == STORE else "on the shop shelves"
+        raise ValidationError({"quantity": f"{locked.name}: only {locked.packs(have)} {where}; can't take away {locked.packs(-change)}."})
+    setattr(locked, field, new_qty)
+    locked.save(update_fields=[field, "updated_at"])
+    setattr(item, field, new_qty)
     return ShopStockMovement.objects.create(
-        item=locked, change=change, quantity_after=new_qty, reason=reason, note=note[:255], user=user,
+        item=locked, place=place, change=change, quantity_after=new_qty, reason=reason, note=note[:255], user=user,
         stock_count=stock_count,
     )
 
 
 @transaction.atomic
-def set_quantity(item: ShopItem, quantity: int, reason: str, user, note: str = "", stock_count=None):
+def set_quantity(item: ShopItem, quantity: int, reason: str, user, note: str = "", stock_count=None, place: str = SHOP):
     if quantity < 0:
         raise ValidationError({"quantity": "Can't be negative."})
     locked = ShopItem.objects.select_for_update().get(pk=item.pk)
-    return adjust(locked, quantity - locked.quantity, reason, user, note, stock_count)
+    return adjust(locked, quantity - getattr(locked, FIELD.get(place, "quantity")), reason, user, note, stock_count, place)
+
+
+@transaction.atomic
+def move(lines: list[tuple[ShopItem, int]], to: str, user, note: str = "") -> list[ShopItem]:
+    """Move pieces between the store and the shop shelves: [(item, pieces)]. All or nothing."""
+    if to not in FIELD:
+        raise ValidationError({"to": "Move to the shop or to the store."})
+    src = STORE if to == SHOP else SHOP
+    want: dict[int, int] = {}
+    for item, qty in lines:
+        if qty < 1:
+            raise ValidationError({"lines": f"{item.name}: enter how many to move."})
+        want[item.id] = want.get(item.id, 0) + qty
+    if not want:
+        raise ValidationError({"lines": "Add the parts to move."})
+    label = note.strip() or ("Store → shop" if to == SHOP else "Shop → store")
+    moved = []
+    for item in ShopItem.objects.select_for_update().filter(id__in=want).order_by("id"):
+        adjust(item, -want[item.id], R.MOVED, user, label, place=src)
+        adjust(item, want[item.id], R.MOVED, user, label, place=to)
+        moved.append(item)
+    return moved
 
 
 def lookup(code: str) -> ShopItem | None:

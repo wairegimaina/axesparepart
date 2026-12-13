@@ -1,19 +1,18 @@
 import { date, moneyCents } from '@/lib/format'
+import { DocHeader } from './DocHeader'
 
 export interface StatementEntry { date: string; kind: 'sale' | 'payment' | 'return' | 'refund'; number: string; id?: number; description: string; debit: string; credit: string; balance: string }
 export interface StatementData { opening: string; closing: string; entries: StatementEntry[] }
 
 /** A customer's account statement on A4: printed in the shop and shown on the link sent by WhatsApp. */
 export function StatementPaper({ st, shop, name, phone, from, printedOn }: {
-  st: StatementData; shop: { name: string; address: string; phone: string; payment_details: string }
+  st: StatementData; shop: { name: string; address: string; phone: string; email?: string; payment_details: string }
   name: string; phone: string; from?: string; printedOn: string
 }) {
   return (
     <div className="bg-white text-[13px] text-black">
-      <div className="flex justify-between gap-4 border-b-2 border-black pb-3">
-        <div><p className="text-xl font-bold">{shop.name}</p><p>{shop.address}</p><p>{shop.phone}</p></div>
-        <div className="text-right"><p className="text-2xl font-semibold uppercase">Statement</p><p>{date(printedOn)}</p>{from && <p>From {date(from)}</p>}</div>
-      </div>
+      <DocHeader title="Statement" when={printedOn} shop={shop}>{from && <p>From {date(from)}</p>}</DocHeader>
+      {shop.address && <p className="border-b-2 border-[#0b1b3f] px-1 py-1.5 text-xs text-neutral-700">{shop.address}</p>}
       <p className="mt-3 font-semibold">{name}</p>
       <p>{phone}</p>
       <div className="overflow-x-auto">

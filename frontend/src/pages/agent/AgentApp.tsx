@@ -4,6 +4,7 @@ import { Link, Navigate, NavLink, Route, Routes, useNavigate } from 'react-route
 import { toast } from 'sonner'
 import { Loading } from '@/components/common'
 import { CameraButton } from '@/components/shop/CameraScan'
+import { cleanCode, CodeInput } from '@/components/shop/CodeInput'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { homeFor, useLogout, useMe } from '@/hooks/useAuth'
@@ -291,14 +292,14 @@ function Sell({ today }: { today: AgentToday }) {
           </div>
           {method === 'cash'
             ? <Input type="number" inputMode="decimal" placeholder="Cash given (for change)" value={given} onChange={(e) => setGiven(e.target.value)} aria-label="Cash given" />
-            : <Input placeholder={method === 'mpesa' ? 'M-Pesa code' : 'Bank reference'} value={ref} onChange={(e) => setRef(e.target.value.toUpperCase())} aria-label={method === 'mpesa' ? 'M-Pesa code' : 'Bank reference'} />}
+            : <CodeInput mpesa={method === 'mpesa'} placeholder={method === 'mpesa' ? 'M-Pesa code' : 'Bank reference'} value={ref} onChange={setRef} aria-label={method === 'mpesa' ? 'M-Pesa code' : 'Bank reference'} />}
           {change !== null && change >= 0 && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xl font-semibold text-emerald-900">Change: {money(change)}</p>}
           {change !== null && change < 0 && <p className="text-sm text-destructive">Cash given is less than the total.</p>}
           <Button size="lg" className="h-12 text-base" disabled={tooMuch || (method === 'mpesa' && !ref.trim()) || (change !== null && change < 0)}
             onClick={() => {
               const sale = recordSale({
                 total: total.toFixed(2), discount: (Number(discount) || 0).toFixed(2), customer_name: name.trim(), customer_phone: phone.trim(), method,
-                payment: { method, amount: total.toFixed(2), reference: method === 'cash' ? '' : ref.trim(), tendered: method === 'cash' && given ? given : undefined },
+                payment: { method, amount: total.toFixed(2), reference: method === 'cash' ? '' : cleanCode(ref, method === 'mpesa'), tendered: method === 'cash' && given ? given : undefined },
                 lines: cart.map((c) => ({ item_id: c.item_id, name: byId[c.item_id].name, quantity: c.quantity, unit_price: Number(c.unit_price || 0).toFixed(2) })),
               })
               setCart([]); setDiscount(''); setName(''); setPhone(''); setRef(''); setGiven(''); setMethod('cash')

@@ -27,8 +27,16 @@ def _customer(c, name="", phone="") -> dict | None:
     return None
 
 
+def _description(ln) -> str:
+    """Box sales say how many boxes: "Spark plug (2 boxes; 12 pcs a box)". The price stays per piece."""
+    item = ln.item if getattr(ln, "from_store", False) and ln.item_id else None
+    if item is None or not item.box_size:
+        return ln.description
+    return f"{ln.description} ({item.packs(ln.quantity)}; {item.box_size} pcs a box)"
+
+
 def _lines(lines) -> list[dict]:
-    return [{"description": ln.description, "part_number": ln.part_number, "quantity": ln.quantity,
+    return [{"description": _description(ln), "part_number": ln.part_number, "quantity": ln.quantity,
              "unit_price": str(ln.unit_price), "line_total": str(ln.line_total)} for ln in lines]
 
 
@@ -47,7 +55,7 @@ def sale_doc(sale: ShopSale) -> dict:
         "kind": "invoice", "title": "Invoice" if sale.balance > 0 else "Receipt",
         "number": sale.number, "token": sale.token, "date": sale.sold_at, "status": sale.payment_status,
         "status_display": STATUS_TEXT[sale.payment_status], "customer": _customer(sale.customer, sale.customer_name, sale.customer_phone),
-        "lines": _lines(sale.lines.all()), "subtotal": str(sale.subtotal), "discount": str(sale.discount),
+        "lines": _lines(sale.lines.select_related("item")), "subtotal": str(sale.subtotal), "discount": str(sale.discount),
         "total": str(sale.total), "vat_rate": str(sale.vat_rate), "vat_amount": _vat(sale.total, sale.vat_rate),
         "amount_paid": str(sale.amount_paid), "balance": str(sale.balance), "due_date": sale.due_date,
         "payments": [{"number": a.receipt.number, "date": a.receipt.received_at, "method": a.receipt.get_method_display(),
@@ -78,7 +86,7 @@ def quotation_doc(q: ShopQuotation) -> dict:
     return {
         "kind": "quotation", "title": "Quotation", "number": q.number, "token": q.token, "date": q.created_at,
         "status": status, "status_display": "Expired" if q.is_expired else q.get_status_display(),
-        "customer": _customer(q.customer, q.customer_name, q.customer_phone), "lines": _lines(q.lines.all()), "subtotal": str(q.subtotal),
+        "customer": _customer(q.customer, q.customer_name, q.customer_phone), "lines": _lines(q.lines.select_related("item")), "subtotal": str(q.subtotal),
         "discount": str(q.discount), "total": str(q.total), "vat_rate": str(q.vat_rate),
         "vat_amount": _vat(q.total, q.vat_rate), "valid_until": q.valid_until, "notes": q.notes,
         "served_by": q.created_by.full_name if q.created_by_id else "", "shop": _shop(),

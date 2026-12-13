@@ -42,6 +42,14 @@ def _customer_from(data):
     return get_object_or_404(ShopCustomer, pk=cid)
 
 
+def _wholesale(data) -> bool:
+    """Wholesale prices when asked for; if not said, when the customer is a wholesale customer."""
+    if "wholesale" in data:
+        return data.get("wholesale") in (True, "true", "1", 1)
+    c = _customer_from(data)
+    return bool(c and c.is_wholesale)
+
+
 # ---------- customers ----------
 
 class ShopCustomerSerializer(serializers.ModelSerializer):
@@ -51,7 +59,7 @@ class ShopCustomerSerializer(serializers.ModelSerializer):
     class Meta:
         model = ShopCustomer
         fields = ["id", "name", "business_name", "display_name", "phone", "email", "address", "kra_pin", "credit_limit",
-                  "payment_terms_days", "notes", "is_active", "balance", "created_at"]
+                  "payment_terms_days", "is_wholesale", "notes", "is_active", "balance", "created_at"]
         read_only_fields = ["created_at"]
 
     def get_display_name(self, obj):
@@ -211,7 +219,7 @@ class SaleListSerializer(serializers.ModelSerializer):
     class Meta:
         model = ShopSale
         fields = ["id", "number", "sold_at", "customer_id", "customer_display", "customer_phone", "total", "amount_paid",
-                  "balance", "payment_status", "status", "due_date", "sold_by_name"]
+                  "balance", "payment_status", "status", "due_date", "sold_by_name", "wholesale"]
 
     def get_sold_by_name(self, obj):
         return obj.sold_by.full_name if obj.sold_by_id else ""
@@ -256,7 +264,7 @@ class SaleDetailSerializer(SaleListSerializer):
         return [{"id": ln.id, "item_id": ln.item_id, "description": ln.description, "part_number": ln.part_number,
                  "quantity": ln.quantity, "list_price": str(ln.list_price), "unit_price": str(ln.unit_price),
                  "unit_cost": str(ln.unit_cost), "line_total": str(ln.line_total),
-                 "returned_quantity": ln.returned_quantity} for ln in obj.lines.all()]
+                 "returned_quantity": ln.returned_quantity, "from_store": ln.from_store} for ln in obj.lines.all()]
 
     def get_document(self, obj):
         return documents.sale_doc(obj)
@@ -319,9 +327,9 @@ class ShopSaleViewSet(HideProfitFromStaff, mixins.ListModelMixin, mixins.Retriev
     def create(self, request, *args, **kwargs):
         d = request.data
         sale = sales.create_sale(
-            user=request.user, lines=sales.parse_lines(d.get("lines") or []), customer=_customer_from(d),
+            user=request.user, lines=sales.parse_lines(d.get("lines") or [], wholesale=_wholesale(d)), customer=_customer_from(d),
             customer_name=d.get("customer_name", ""), customer_phone=d.get("customer_phone", ""),
-            discount=d.get("discount", 0), payment=d.get("payment") or None, notes=d.get("notes", ""),
+            discount=d.get("discount", 0), payment=d.get("payment") or None, notes=d.get("notes", ""), wholesale=_wholesale(d),
         )
         audit(request, "shop.sale", sale, total=str(sale.total))
         return Response(SaleDetailSerializer(self.get_queryset().get(pk=sale.pk)).data, status=status.HTTP_201_CREATED)
@@ -440,12 +448,17 @@ class QuotationDetailSerializer(QuotationListSerializer):
     document = serializers.SerializerMethodField()
 
     class Meta(QuotationListSerializer.Meta):
-        fields = QuotationListSerializer.Meta.fields + ["customer_name", "subtotal", "discount", "notes", "lines", "document", "token"]
+        fields = QuotationListSerializer.Meta.fields + ["customer_name", "subtotal", "discount", "notes", "lines", "document", "token", "wholesale"]
 
     def get_lines(self, obj):
         return [{"id": ln.id, "item_id": ln.item_id, "description": ln.description, "part_number": ln.part_number,
                  "quantity": ln.quantity, "unit_price": str(ln.unit_price), "line_total": str(ln.line_total),
-                 "in_stock": ln.item.quantity if ln.item_id else None} for ln in obj.lines.select_related("item")]
+                 "in_stock": ln.item.quantity if ln.item_id else None,
+                 "retail_price": str(ln.item.selling_price) if ln.item_id else None,
+                 "wholesale_price": str(ln.item.wholesale_price) if ln.item_id and ln.item.wholesale_price is not None else None,
+                 "from_store": ln.from_store, "in_store": ln.item.store_quantity if ln.item_id else None,
+                 "box_size": ln.item.box_size if ln.item_id else None, "carton_size": ln.item.carton_size if ln.item_id else None}
+                for ln in obj.lines.select_related("item")]
 
     def get_document(self, obj):
         return documents.quotation_doc(obj)
@@ -483,9 +496,9 @@ class ShopQuotationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mix
         d = request.data
         valid_until = parse_date(d.get("valid_until") or "") if d.get("valid_until") else None
         q = sales.save_quotation(
-            user=request.user, quotation=quotation, lines=sales.parse_lines(d.get("lines") or []), customer=_customer_from(d),
-            customer_name=d.get("customer_name", ""), customer_phone=d.get("customer_phone", ""),
-            discount=d.get("discount", 0), valid_until=valid_until, notes=d.get("notes", ""),
+            user=request.user, quotation=quotation, lines=sales.parse_lines(d.get("lines") or [], wholesale=_wholesale(d)),
+            customer=_customer_from(d), customer_name=d.get("customer_name", ""), customer_phone=d.get("customer_phone", ""),
+            discount=d.get("discount", 0), valid_until=valid_until, notes=d.get("notes", ""), wholesale=_wholesale(d),
         )
         return QuotationDetailSerializer(ShopQuotation.objects.get(pk=q.pk)).data
 

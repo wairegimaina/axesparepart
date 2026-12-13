@@ -57,7 +57,7 @@ def _int(v, field, minimum=0) -> int:
 # ---------- agents ----------
 
 @transaction.atomic
-def create_agent(*, by, email, full_name, phone="", password, commission_rate=0, can_discount=False,
+def create_agent(*, by, email, full_name, phone="", password, commission_rate=None, can_discount=False,
                  max_discount_percent=0, notes="") -> ShopAgent:
     email = (email or "").strip().lower()
     if not email or "@" not in email:
@@ -71,9 +71,14 @@ def create_agent(*, by, email, full_name, phone="", password, commission_rate=0,
     user = User.objects.create_user(email=email, password=password, full_name=full_name.strip()[:150],
                                     phone=(phone or "").strip()[:20], role=User.Role.AGENT)
     return ShopAgent.objects.create(
-        user=user, commission_rate=_pct(commission_rate, "commission_rate"), can_discount=bool(can_discount),
+        user=user, commission_rate=own_rate(commission_rate), can_discount=bool(can_discount),
         max_discount_percent=_pct(max_discount_percent, "max_discount_percent"), notes=notes or "", created_by=by,
     )
+
+
+def own_rate(v) -> Decimal | None:
+    """An agent's own commission %, or None (empty) to follow the main Settings."""
+    return None if v in (None, "") else _pct(v, "commission_rate")
 
 
 def _pct(v, field) -> Decimal:
@@ -342,7 +347,7 @@ def check_in(*, by, load: AgentLoad, returned: dict, cash_received, note="") -> 
     load.cash_received = cash
     load.cash_short = load.cash_expected - cash  # below zero = more cash than expected
     load.stock_short_value = short_value.quantize(CENT)
-    load.commission_rate = load.agent.commission_rate
+    load.commission_rate = load.agent.rate
     load.commission = (load.sales_total * load.commission_rate / 100).quantize(CENT)
     load.flagged = load.stock_short_value > 0 or load.cash_short > 0
     load.status = AgentLoad.Status.CLOSED

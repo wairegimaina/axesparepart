@@ -6,6 +6,7 @@ import { Field, Loading, NativeSelect, PageHeader, useBusy } from '@/components/
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { CodeInput } from '@/components/shop/CodeInput'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, patch } from '@/lib/api'
 import { printLabels } from '@/lib/print'
@@ -44,7 +45,7 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
             <Field label="Shop name" htmlFor="ss-name" error={errors.name}><Input id="ss-name" value={s.name} onChange={(e) => up('name', e.target.value)} /></Field>
             <Field label="Phone" htmlFor="ss-phone" error={errors.phone}><Input id="ss-phone" value={s.phone} onChange={(e) => up('phone', e.target.value)} /></Field>
             <Field label="Email" htmlFor="ss-email" error={errors.email}><Input id="ss-email" type="email" value={s.email} onChange={(e) => up('email', e.target.value)} /></Field>
-            <Field label="KRA PIN" htmlFor="ss-pin" error={errors.kra_pin} hint="Printed on invoices if set."><Input id="ss-pin" value={s.kra_pin} onChange={(e) => up('kra_pin', e.target.value.toUpperCase())} /></Field>
+            <Field label="KRA PIN" htmlFor="ss-pin" error={errors.kra_pin} hint="Printed on invoices if set."><CodeInput id="ss-pin" value={s.kra_pin} onChange={(v) => up('kra_pin', v)} /></Field>
           </div>
           <Field label="Address" htmlFor="ss-addr" error={errors.address}><Input id="ss-addr" value={s.address} onChange={(e) => up('address', e.target.value)} placeholder="Street, building, town" /></Field>
         </section>

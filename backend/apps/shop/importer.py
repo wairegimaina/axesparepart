@@ -31,12 +31,16 @@ COLUMNS = [
     ("fits", False, "Bike models it fits, separated by ;"),
     ("location", False, "Shelf / bin, e.g. A3"),
     ("cost_price", False, "What you pay, KES"),
-    ("selling_price", True, "Your selling price, KES"),
+    ("selling_price", True, "Retail selling price, KES"),
+    ("wholesale_price", False, "Price for wholesale customers, KES. Empty = same as retail"),
     ("quantity", False, "Stock on hand"),
     ("reorder_level", False, "Warn when stock falls to this"),
     ("notes", False, ""),
+    ("store_quantity", False, "Pieces in the store (back room). Count boxes x pieces per box"),
+    ("box_size", False, "Pieces in one box. Empty = pieces only"),
+    ("carton_size", False, "Boxes in one carton. Empty = no cartons"),
 ]
-EXAMPLE = ["", "Brake shoe (rear)", "TVS", "N9110160", "", "", "TVS Star HLX; TVS HLX 125", "B2", "350", "550", "12", "3", ""]
+EXAMPLE = ["", "Brake shoe (rear)", "TVS", "N9110160", "", "", "TVS Star HLX; TVS HLX 125", "B2", "350", "550", "480", "12", "3", "", "120", "12", "10"]
 
 
 def _workbook(rows) -> bytes:
@@ -72,7 +76,8 @@ def build_export(queryset) -> bytes:
         rows.append([
             i.code, i.name, i.brand, i.part_number, i.barcode, str(i.category) if i.category_id else "",
             "; ".join(line.strip() for line in i.fits.splitlines() if line.strip()), i.location,
-            float(i.cost_price), float(i.selling_price), i.quantity, i.reorder_level, i.notes,
+            float(i.cost_price), float(i.selling_price), float(i.wholesale_price) if i.wholesale_price is not None else "", i.quantity, i.reorder_level, i.notes,
+            i.store_quantity, i.box_size or "", i.carton_size or "",
         ])
     return _workbook(rows)
 
@@ -180,6 +185,7 @@ def run_import(user, upload, dry_run=False) -> dict:
                 selling = _money(row.get("selling_price"), "selling_price", required=True)
                 cost = _money(row.get("cost_price"), "cost_price")
                 qty = _whole(row.get("quantity"), "quantity")
+                store_qty = _whole(row.get("store_quantity"), "store_quantity")
                 reorder = _whole(row.get("reorder_level"), "reorder_level")
                 cat_text = _clean(row.get("category")).lower()
                 category = categories.get(cat_text) if cat_text else None
@@ -195,6 +201,14 @@ def run_import(user, upload, dry_run=False) -> dict:
                     "notes": _clean(row.get("notes")),
                     "selling_price": selling,
                 }
+                for k in ("box_size", "carton_size"):
+                    if k in row:  # older sheets without the column leave it as it is
+                        size = _whole(row.get(k), k)
+                        fields[k] = size or None
+                if fields.get("carton_size") and not fields.get("box_size", getattr(_find(row), "box_size", None)):
+                    raise ValidationError({"carton_size": "needs box_size (pieces in a box)"})
+                if "wholesale_price" in row:  # older sheets without the column leave it as it is
+                    fields["wholesale_price"] = _money(row.get("wholesale_price"), "wholesale_price")
                 if cost is not None:
                     fields["cost_price"] = cost
                 if reorder is not None:
@@ -214,6 +228,8 @@ def run_import(user, upload, dry_run=False) -> dict:
                     item = ShopItem.objects.create(created_by=user, **fields)
                     if qty:
                         services.adjust(item, qty, ShopStockMovement.Reason.OPENING, user, "Excel import")
+                    if store_qty:
+                        services.adjust(item, store_qty, ShopStockMovement.Reason.OPENING, user, "Excel import", place=services.STORE)
                     result["created"] += 1
                 else:
                     changed = [k for k, v in fields.items() if getattr(item, k) != v]
@@ -224,6 +240,10 @@ def run_import(user, upload, dry_run=False) -> dict:
                     moved = qty is not None and qty != item.quantity
                     if moved:
                         services.set_quantity(item, qty, ShopStockMovement.Reason.CORRECTION, user, "Excel import")
+                    if store_qty is not None and store_qty != item.store_quantity:
+                        moved = True
+                        services.set_quantity(item, store_qty, ShopStockMovement.Reason.CORRECTION, user, "Excel import",
+                                              place=services.STORE)
                     result["updated" if changed or moved else "unchanged"] += 1
                 if dry_run:
                     transaction.set_rollback(True)

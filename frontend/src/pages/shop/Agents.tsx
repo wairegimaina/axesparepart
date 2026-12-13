@@ -102,11 +102,13 @@ function AgentDialog({ agent, onClose, onSaved }: { agent?: ShopAgent; onClose: 
   const qc = useQueryClient()
   const [f, setF] = useState({
     full_name: agent?.full_name ?? '', email: agent?.email ?? '', phone: agent?.phone ?? '', password: '',
-    commission_rate: agent?.commission_rate ?? '0', can_discount: agent?.can_discount ?? false, max_discount_percent: agent?.max_discount_percent ?? '0',
+    own_rate: agent ? agent.own_commission_rate !== null : false, commission_rate: agent?.own_commission_rate ?? '', can_discount: agent?.can_discount ?? false, max_discount_percent: agent?.max_discount_percent ?? '0',
   })
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, run] = useBusy()
   const up = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
+  const main = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => get<{ agent_commission_percent: string }>('/admin/settings/') })
+  const mainRate = main.data ? `${Number(main.data.agent_commission_percent)}%` : '…'
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-md">
@@ -120,9 +122,16 @@ function AgentDialog({ agent, onClose, onSaved }: { agent?: ShopAgent; onClose: 
           <Field label={agent ? 'New password (leave empty to keep)' : 'Password'} htmlFor="ag-pass" error={errors.password} hint="At least 8 characters. Give it to the agent.">
             <Input id="ag-pass" value={f.password} onChange={up('password')} autoComplete="new-password" />
           </Field>
-          <Field label="Commission (% of what they sell)" htmlFor="ag-com" error={errors.commission_rate}>
-            <Input id="ag-com" type="number" min="0" max="100" step="any" value={f.commission_rate} onChange={up('commission_rate')} />
-          </Field>
+          <div className="grid gap-2 rounded-lg border p-3">
+            <p className="text-sm font-medium">Commission (% of what they sell)</p>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={!f.own_rate} onCheckedChange={(v) => setF({ ...f, own_rate: !v })} /> Use the main Settings rate ({mainRate})</label>
+            {f.own_rate && (
+              <Field label="This agent's own %" htmlFor="ag-com" error={errors.commission_rate}>
+                <Input id="ag-com" type="number" min="0" max="100" step="any" value={f.commission_rate} onChange={up('commission_rate')} />
+              </Field>
+            )}
+            {!f.own_rate && errors.commission_rate && <p className="text-sm text-destructive">{errors.commission_rate}</p>}
+          </div>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={f.can_discount} onCheckedChange={(v) => setF({ ...f, can_discount: !!v })} /> Allowed to give discounts</label>
           {f.can_discount && (
             <Field label="Biggest discount (% off the price)" htmlFor="ag-disc" error={errors.max_discount_percent}>
@@ -135,7 +144,8 @@ function AgentDialog({ agent, onClose, onSaved }: { agent?: ShopAgent; onClose: 
           <Button disabled={busy || !f.full_name.trim() || !f.email.trim() || (!agent && f.password.length < 8)} onClick={() => run(async () => {
             setErrors({})
             try {
-              const body = { ...f, password: f.password || undefined, max_discount_percent: f.can_discount ? f.max_discount_percent : '0' }
+              const { own_rate, ...rest } = f
+              const body = { ...rest, commission_rate: own_rate ? f.commission_rate || '0' : '', password: f.password || undefined, max_discount_percent: f.can_discount ? f.max_discount_percent : '0' }
               const a = agent ? await patch<ShopAgent>(`/shop/agents/${agent.id}/`, body) : await post<ShopAgent>('/shop/agents/', body)
               qc.invalidateQueries({ queryKey: ['shop', 'agents'] })
               qc.invalidateQueries({ queryKey: ['shop', 'agent', String(a.id)] })
@@ -179,7 +189,7 @@ export function AgentDetail() {
         </>} />
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Sold today" value={money(a.today_sales.total)} hint={`${a.today_sales.count} sales`} />
-        <StatCard label="Commission owed" value={money(a.commission_owed)} hint={`${Number(a.commission_rate)}% of sales`} />
+        <StatCard label="Commission owed" value={money(a.commission_owed)} hint={`${Number(a.commission_rate)}% of sales${a.own_commission_rate === null ? ' (main rate)' : ''}`} />
         <StatCard label="Discounts" value={a.can_discount ? `Up to ${Number(a.max_discount_percent)}%` : 'Not allowed'} />
         <StatCard label="Short days" value={a.flagged_loads} tone={a.flagged_loads ? 'warn' : undefined} />
       </div>

@@ -8,7 +8,9 @@ import { EmptyState, Field, Loading, PageHeader, Pager, StatCard, useBusy } from
 import { NewCustomerDialog } from '@/components/shop/CustomerPicker'
 import { FilterTabs, PaymentDialog, useListParams } from '@/components/shop/ShopBits'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { CodeInput } from '@/components/shop/CodeInput'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, get, patch, post, qs } from '@/lib/api'
@@ -188,7 +190,7 @@ function CustomerForm({ customer, onSaved }: { customer: ShopCustomer; onSaved: 
       run(async () => {
         setErrors({})
         try {
-          await patch(`/shop/customers/${customer.id}/`, { name: f.name, business_name: f.business_name, phone: f.phone, email: f.email, address: f.address, kra_pin: f.kra_pin, credit_limit: f.credit_limit || '0', payment_terms_days: Number(f.payment_terms_days) || 0, notes: f.notes })
+          await patch(`/shop/customers/${customer.id}/`, { name: f.name, business_name: f.business_name, phone: f.phone, email: f.email, address: f.address, kra_pin: f.kra_pin, credit_limit: f.credit_limit || '0', payment_terms_days: Number(f.payment_terms_days) || 0, is_wholesale: !!f.is_wholesale, notes: f.notes })
           toast.success('Saved')
           onSaved()
         } catch (err) {
@@ -203,11 +205,13 @@ function CustomerForm({ customer, onSaved }: { customer: ShopCustomer; onSaved: 
       <Field label="Phone" htmlFor="cf-phone" error={errors.phone}><Input id="cf-phone" value={f.phone} onChange={up('phone')} /></Field>
       <Field label="Email" htmlFor="cf-email" error={errors.email}><Input id="cf-email" type="email" value={f.email} onChange={up('email')} /></Field>
       <Field label="Address" htmlFor="cf-addr"><Input id="cf-addr" value={f.address} onChange={up('address')} /></Field>
-      <Field label="KRA PIN" htmlFor="cf-pin"><Input id="cf-pin" value={f.kra_pin} onChange={(e) => setF((p) => ({ ...p, kra_pin: e.target.value.toUpperCase() }))} /></Field>
+      <Field label="KRA PIN" htmlFor="cf-pin"><CodeInput id="cf-pin" value={f.kra_pin} onChange={(v) => setF((p) => ({ ...p, kra_pin: v }))} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Credit limit" htmlFor="cf-limit" hint="0 = cash only" error={errors.credit_limit}><Input id="cf-limit" type="number" min="0" value={f.credit_limit} onChange={up('credit_limit')} /></Field>
         <Field label="Days to pay" htmlFor="cf-days"><Input id="cf-days" type="number" min="0" value={f.payment_terms_days} onChange={up('payment_terms_days')} /></Field>
       </div>
+      <label className="flex items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={!!f.is_wholesale} onCheckedChange={(v) => setF((p) => ({ ...p, is_wholesale: !!v }))} />
+        <span>Wholesale customer <span className="block text-xs text-muted-foreground">Their sales and quotations start at wholesale prices.</span></span></label>
       <Field label="Notes" htmlFor="cf-notes"><Textarea id="cf-notes" rows={2} value={f.notes} onChange={up('notes')} /></Field>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>Save</Button>

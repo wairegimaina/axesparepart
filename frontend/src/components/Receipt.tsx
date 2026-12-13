@@ -1,5 +1,6 @@
-import { date, money } from '@/lib/format'
+import { money } from '@/lib/format'
 import type { CustomerOrder } from '@/lib/types'
+import { DocHeader } from './shop/DocHeader'
 
 /** Print-only receipt (paid) or invoice (not yet paid) for a customer order. */
 export function Receipt({ order: o }: { order: CustomerOrder }) {
@@ -7,17 +8,9 @@ export function Receipt({ order: o }: { order: CustomerOrder }) {
   const items = o.items.filter((i) => i.status === 'active')
   return (
     <div className="hidden text-sm text-black print:block">
-      <div className="flex items-start justify-between border-b-2 border-black pb-4">
-        <div>
-          <p className="text-2xl font-bold tracking-tight">AXE</p>
-          <p className="text-xs font-semibold tracking-widest uppercase">Genuine Spare Parts</p>
-        </div>
-        <div className="text-right">
-          <p className="text-xl font-semibold">{paid ? 'Receipt' : 'Invoice'}</p>
-          <p className="font-mono">{o.number}</p>
-          <p>Date: {date(o.created_at)}</p>
-        </div>
-      </div>
+      <DocHeader title={paid ? 'Receipt' : 'Invoice'} when={o.created_at} shop={{ name: 'Axe Genuine Spare Parts', phone: '0728 782 548', email: 'axegenuineparts78@gmail.com' }}>
+        <p className="font-mono">No. {o.number}</p>
+      </DocHeader>
       <div className="mt-4 grid grid-cols-2 gap-6">
         <div>
           <p className="font-semibold">Deliver to</p>

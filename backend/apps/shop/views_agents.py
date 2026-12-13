@@ -33,10 +33,12 @@ class AgentSerializer(serializers.ModelSerializer):
     today_sales = serializers.SerializerMethodField()
     commission_owed = serializers.SerializerMethodField()
     flagged_loads = serializers.IntegerField(read_only=True, default=0)
+    commission_rate = serializers.DecimalField(source="rate", max_digits=5, decimal_places=2, read_only=True)
+    own_commission_rate = serializers.DecimalField(source="commission_rate", max_digits=5, decimal_places=2, read_only=True, allow_null=True)
 
     class Meta:
         model = ShopAgent
-        fields = ["id", "full_name", "email", "phone", "commission_rate", "can_discount", "max_discount_percent", "notes",
+        fields = ["id", "full_name", "email", "phone", "commission_rate", "own_commission_rate", "can_discount", "max_discount_percent", "notes",
                   "is_active", "open_load", "today_sales", "commission_owed", "flagged_loads", "created_at"]
 
     def get_open_load(self, obj):
@@ -75,7 +77,7 @@ class ShopAgentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
     def create(self, request, *args, **kwargs):
         d = request.data
         a = agents.create_agent(by=request.user, email=d.get("email"), full_name=d.get("full_name"), phone=d.get("phone", ""),
-                                password=d.get("password"), commission_rate=d.get("commission_rate", 0),
+                                password=d.get("password"), commission_rate=d.get("commission_rate"),
                                 can_discount=d.get("can_discount", False), max_discount_percent=d.get("max_discount_percent", 0),
                                 notes=d.get("notes", ""))
         audit(request, "shop.agent_added", a, name=a.name)
@@ -107,7 +109,7 @@ class ShopAgentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
             a.is_active = u.is_active = bool(d["is_active"])
         u.save()
         if "commission_rate" in d:
-            a.commission_rate = agents._pct(d["commission_rate"], "commission_rate")
+            a.commission_rate = agents.own_rate(d["commission_rate"])
         if "can_discount" in d:
             a.can_discount = bool(d["can_discount"])
         if "max_discount_percent" in d:
@@ -285,7 +287,7 @@ class AgentTodayView(APIView):
         s = ShopSettings.load()
         load = a.loads.filter(status__in=agents.OPEN).first()
         data = {
-            "agent": {"id": a.id, "name": a.name, "commission_rate": str(a.commission_rate), "can_discount": a.can_discount,
+            "agent": {"id": a.id, "name": a.name, "commission_rate": str(a.rate), "can_discount": a.can_discount,
                       "max_discount_percent": str(a.max_discount_percent), "commission_owed": fmt(agents.commission_owed(a))},
             "shop": {"name": s.name, "phone": s.phone, "address": s.address, "payment_details": s.payment_details,
                      "receipt_footer": s.receipt_footer},

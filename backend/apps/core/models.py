@@ -34,6 +34,11 @@ class MarketplaceSettings(models.Model):
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
         help_text="Share of a completed order's parts subtotal paid to the team member who handled it. 0 = off.",
     )
+    agent_commission_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+        help_text="Share of what a field agent sells that they earn, unless the agent has their own %.",
+    )
     currency = models.CharField(max_length=3, default="KES")
     delivery_fee = models.DecimalField(
         max_digits=10, decimal_places=2, default=Decimal("500"),

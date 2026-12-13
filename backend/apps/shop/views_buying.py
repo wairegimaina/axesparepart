@@ -225,7 +225,8 @@ class PurchaseDetailSerializer(PurchaseListSerializer):
         return [{"id": ln.id, "item_id": ln.item_id, "code": ln.item.code, "name": ln.item.name, "part_number": ln.item.part_number,
                  "quantity": ln.quantity, "unit_cost": str(ln.unit_cost), "line_total": str(ln.line_total),
                  "selling_price": str(ln.item.selling_price), "in_stock": ln.item.quantity, "brand": ln.item.brand,
-                 "location": ln.item.location, "scan_code": ln.item.scan_code, "returned_quantity": ln.returned_quantity}
+                 "location": ln.item.location, "scan_code": ln.item.scan_code, "returned_quantity": ln.returned_quantity,
+                 "to_store": ln.to_store, "packs": ln.item.packs(ln.quantity), "in_store": ln.item.store_quantity}
                 for ln in obj.lines.select_related("item")]
 
     def get_payments(self, obj):
@@ -283,7 +284,7 @@ class ShopPurchaseViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixi
             raise ValidationError({"supplier": "Choose the supplier."})
         supplier = get_object_or_404(ShopSupplier, pk=d["supplier_id"])
         order = get_object_or_404(ShopPurchaseOrder, pk=d["order_id"]) if d.get("order_id") else None
-        p = buying.receive_stock(user=request.user, supplier=supplier, lines=buying.parse_in_lines(d.get("lines") or []),
+        p = buying.receive_stock(user=request.user, supplier=supplier, lines=buying.parse_in_lines(d.get("lines") or [], to_store=bool(d.get("to_store"))),
                                  supplier_ref=d.get("supplier_ref", ""), received_on=d.get("received_on") or None,
                                  notes=d.get("notes", ""), payment=d.get("payment") or None, order=order)
         audit(request, "shop.stock_received", p, total=str(p.total), supplier=supplier.pk)
@@ -401,7 +402,8 @@ class OrderDetailSerializer(OrderListSerializer):
         return [{"id": ln.id, "item_id": ln.item_id, "description": ln.description, "part_number": ln.part_number,
                  "quantity": ln.quantity, "unit_cost": str(ln.unit_cost), "line_total": str(ln.line_total),
                  "received": got.get(ln.id, 0), "barcode": ln.item.barcode if ln.item_id else "",
-                 "selling_price": str(ln.item.selling_price) if ln.item_id else None}
+                 "selling_price": str(ln.item.selling_price) if ln.item_id else None,
+                 "box_size": ln.item.box_size if ln.item_id else None, "carton_size": ln.item.carton_size if ln.item_id else None}
                 for ln in obj.lines.select_related("item")]
 
     def get_deliveries(self, obj):

@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { EmptyState, Field, Loading, PageHeader, Pager, useBusy } from '@/components/common'
 import { CustomerPicker, walkIn, type CustomerChoice } from '@/components/shop/CustomerPicker'
 import { A4Document, DocActions } from '@/components/shop/DocPaper'
-import { cartTotals, LineEditor, toApiLines, type CartLine } from '@/components/shop/LineEditor'
+import { cartTotals, itemPrice, LineEditor, PriceListSwitch, repriceLines, toApiLines, type CartLine } from '@/components/shop/LineEditor'
 import { emptyPayment, PaymentFields, toApiPayment } from '@/components/shop/PaymentFields'
 import { FilterTabs, useListParams } from '@/components/shop/ShopBits'
 import { Button } from '@/components/ui/button'
@@ -71,10 +71,20 @@ export function QuoteEditor() {
 function QuoteForm({ quote }: { quote?: Quote }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const [lines, setLines] = useState<CartLine[]>(() => quote?.lines.map((l) => ({
-    key: `q${l.id}`, item_id: l.item_id, description: l.description, part_number: l.part_number, quantity: l.quantity,
-    unit_price: l.unit_price, list_price: null, stock: l.in_stock,
-  })) ?? [])
+  const [wholesale, setWholesale] = useState(quote?.wholesale ?? false)
+  const [lines, setLines] = useState<CartLine[]>(() => quote?.lines.map((l) => {
+    const prices = l.retail_price !== null ? { retail: l.retail_price, wholesale: l.wholesale_price } : null
+    return {
+      key: `q${l.id}`, item_id: l.item_id, description: l.description, part_number: l.part_number, quantity: l.quantity,
+      unit_price: l.unit_price, list_price: prices ? itemPrice(prices, quote.wholesale) : null, stock: l.in_stock, prices,
+      from_store: l.from_store, store: l.in_store, sizes: { box_size: l.box_size, carton_size: l.carton_size },
+    }
+  }) ?? [])
+  const switchPrices = (w: boolean) => {
+    if (w === wholesale) return
+    setWholesale(w)
+    setLines((cur) => repriceLines(cur, w))
+  }
   const [customer, setCustomer] = useState<CustomerChoice>(() => quote
     ? { customer: quote.customer_id ? ({ id: quote.customer_id, display_name: quote.customer_display, name: quote.customer_name, phone: quote.customer_phone, balance: '0', credit_limit: '0' } as ShopCustomer) : null,
         name: quote.customer_id ? '' : quote.customer_name, phone: quote.customer_id ? '' : quote.customer_phone }
@@ -87,7 +97,7 @@ function QuoteForm({ quote }: { quote?: Quote }) {
   const t = cartTotals(lines, discount)
   const save = () => run(async () => {
     setErrors({})
-    const body = { lines: toApiLines(lines), discount: discount || '0', notes, valid_until: validUntil || undefined,
+    const body = { lines: toApiLines(lines), discount: discount || '0', notes, wholesale, valid_until: validUntil || undefined,
       customer_id: customer.customer?.id ?? null, customer_name: customer.name, customer_phone: customer.phone }
     try {
       const saved = quote ? await patch<Quote>(`/shop/quotations/${quote.id}/`, body) : await post<Quote>('/shop/quotations/', body)
@@ -105,11 +115,12 @@ function QuoteForm({ quote }: { quote?: Quote }) {
       <PageHeader title={quote ? `Edit ${quote.number}` : 'New quotation'} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="surface p-4">
-          <LineEditor lines={lines} onChange={setLines} />
+          <LineEditor lines={lines} onChange={setLines} wholesale={wholesale} />
           {errors.lines && <p className="mt-2 text-sm text-destructive">{errors.lines}</p>}
         </section>
         <aside className="grid content-start gap-4">
-          <section className="grid gap-2 surface p-4"><h2 className="text-sm font-semibold">Customer</h2><CustomerPicker value={customer} onChange={setCustomer} /></section>
+          <section className="grid gap-2 surface p-4"><h2 className="text-sm font-semibold">Customer</h2><CustomerPicker value={customer} onChange={(c) => { setCustomer(c); if (c.customer) switchPrices(!!c.customer.is_wholesale) }} />
+            <PriceListSwitch wholesale={wholesale} onChange={switchPrices} /></section>
           <section className="grid gap-3 surface p-4">
             <div className="flex justify-between text-sm"><span>Subtotal</span><span className="tabular-nums">{money(t.subtotal)}</span></div>
             <Field label="Discount (KES)" htmlFor="q-disc" error={errors.discount}><Input id="q-disc" type="number" min="0" value={discount} onChange={(e) => setDiscount(e.target.value)} /></Field>

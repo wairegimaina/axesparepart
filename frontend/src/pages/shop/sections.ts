@@ -1,5 +1,5 @@
 import type { Me } from '@/lib/types'
-import { BarChart3, Bike, Building2, Calculator, ClipboardList, FileText, Package, Receipt, ScanBarcode, Truck, Users, Wallet } from 'lucide-react'
+import { BarChart3, Bike, Building2, Calculator, ClipboardList, FileText, Package, Receipt, ScanBarcode, Truck, Users, Wallet, Warehouse } from 'lucide-react'
 
 /** Build phases already live. Sections from later phases show "Soon". */
 export const LIVE_PHASE = 5
@@ -8,6 +8,7 @@ export const LIVE_PHASE = 5
 export const SHOP_SECTIONS = [
   { label: 'Counter sale', to: '/shop/sale', icon: ScanBarcode, phase: 2, description: 'Scan or search parts, take payment and print the receipt for walk-in customers.' },
   { label: 'Inventory', to: '/shop/inventory', icon: Package, phase: 1, description: 'Your shop parts: stock, prices, shelf locations, barcodes, stock counts and low-stock alerts.' },
+  { label: 'Store', to: '/shop/store', icon: Warehouse, phase: 1, description: 'Bulk stock in cartons and boxes. Move it onto the shop shelves, or sell whole boxes.' },
   { label: 'Quotations', to: '/shop/quotes', icon: ClipboardList, phase: 2, description: 'Price quotes for customers that turn into invoices with one click.' },
   { label: 'Sales & invoices', to: '/shop/invoices', icon: FileText, phase: 2, description: 'Numbered invoices with part payments, returns and refunds, and sending by WhatsApp.' },
   { label: 'Receipts', to: '/shop/receipts', icon: Receipt, phase: 2, description: 'A receipt for every payment, printed on A4 or the thermal printer.' },

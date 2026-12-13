@@ -35,7 +35,19 @@ export interface ShopItem {
   location: string
   cost_price: string
   selling_price: string
+  /** Price for wholesale customers; null = same as retail. */
+  wholesale_price: string | null
+  /** Pieces on the shop shelves (counter sales take from here). */
   quantity: number
+  /** Pieces in the store (back room), still boxed. */
+  store_quantity: number
+  /** Pieces in one box; null = pieces only. */
+  box_size: number | null
+  /** Boxes in one carton; null = no cartons. */
+  carton_size: number | null
+  /** Shelf stock in words, e.g. "2 boxes, 3 pcs". */
+  packs: string
+  store_packs: string
   reorder_level: number
   is_low: boolean
   notes: string
@@ -44,11 +56,12 @@ export interface ShopItem {
   updated_at: string
 }
 
-export type MovementReason = 'opening' | 'received' | 'sold' | 'returned' | 'damaged' | 'count' | 'correction' | 'cancelled' | 'unreceived'
+export type MovementReason = 'opening' | 'received' | 'sold' | 'returned' | 'damaged' | 'count' | 'correction' | 'cancelled' | 'unreceived' | 'moved'
 
 export interface ShopMovement {
   id: number
   item: { id: number; name: string; code: string }
+  place: 'shop' | 'store'
   change: number
   quantity_after: number
   reason: MovementReason
@@ -132,6 +145,7 @@ export interface ShopCustomer {
   kra_pin: string
   credit_limit: string
   payment_terms_days: number
+  is_wholesale?: boolean
   notes: string
   is_active: boolean
   balance: string
@@ -272,7 +286,8 @@ export interface QuoteDetail extends QuoteRow {
   discount: string
   notes: string
   token: string
-  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; unit_price: string; line_total: string; in_stock: number | null }[]
+  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; unit_price: string; line_total: string; in_stock: number | null; retail_price: string | null; wholesale_price: string | null; from_store: boolean; in_store: number | null; box_size: number | null; carton_size: number | null }[]
+  wholesale: boolean
   document: ShopDoc
 }
 
@@ -354,7 +369,7 @@ export interface OrderRow {
 
 export interface OrderDetail extends OrderRow {
   notes: string
-  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; unit_cost: string; line_total: string; received: number; barcode: string; selling_price: string | null }[]
+  lines: { id: number; item_id: number | null; description: string; part_number: string; quantity: number; unit_cost: string; line_total: string; received: number; barcode: string; selling_price: string | null; box_size: number | null; carton_size: number | null }[]
   deliveries: { id: number; number: string; received_on: string; total: string; status: string }[]
   document: ShopDoc
   created_by_name: string
@@ -386,7 +401,10 @@ export interface ShopAgent {
   full_name: string
   email: string
   phone: string
+  /** What they earn now: their own %, or the one in the main Settings. */
   commission_rate: string
+  /** Their own %, or null to follow the main Settings. */
+  own_commission_rate: string | null
   can_discount: boolean
   max_discount_percent: string
   notes: string

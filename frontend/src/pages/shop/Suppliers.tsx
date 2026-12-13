@@ -8,6 +8,7 @@ import { FilterTabs, PaymentDialog, ReasonDialog, useListParams } from '@/compon
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { CodeInput } from '@/components/shop/CodeInput'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, get, patch, post, qs } from '@/lib/api'
@@ -241,7 +242,7 @@ function SupplierForm({ supplier, onSaved }: { supplier: ShopSupplier; onSaved: 
       <Field label="Phone" htmlFor="sf-phone"><Input id="sf-phone" value={f.phone} onChange={up('phone')} /></Field>
       <Field label="Email" htmlFor="sf-email" error={errors.email}><Input id="sf-email" type="email" value={f.email} onChange={up('email')} /></Field>
       <Field label="Address" htmlFor="sf-addr"><Input id="sf-addr" value={f.address} onChange={up('address')} /></Field>
-      <Field label="KRA PIN" htmlFor="sf-pin"><Input id="sf-pin" value={f.kra_pin} onChange={(e) => setF((p) => ({ ...p, kra_pin: e.target.value.toUpperCase() }))} /></Field>
+      <Field label="KRA PIN" htmlFor="sf-pin"><CodeInput id="sf-pin" value={f.kra_pin} onChange={(v) => setF((p) => ({ ...p, kra_pin: v }))} /></Field>
       <Field label="Days we get to pay" htmlFor="sf-days"><Input id="sf-days" type="number" min="0" value={f.payment_terms_days} onChange={up('payment_terms_days')} /></Field>
       <Field label="Notes" htmlFor="sf-notes"><Textarea id="sf-notes" rows={2} value={f.notes} onChange={up('notes')} /></Field>
       <div className="flex flex-wrap gap-2">

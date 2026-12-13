@@ -4,6 +4,7 @@ import { Field, NativeSelect, useBusy } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { cleanCode, CodeInput } from './CodeInput'
 import { ApiError, post } from '@/lib/api'
 import { money } from '@/lib/format'
 import { PAYMENT_METHODS, type SaleDetail } from '@/lib/shop'
@@ -33,7 +34,7 @@ export function ReturnDialog({ sale, onClose, onDone }: { sale: SaleDetail; onCl
       await post(`/shop/sales/${sale.id}/return/`, {
         reason,
         lines: picked.map((l) => ({ sale_line_id: l.id, quantity: qty[l.id], restock: !damaged[l.id] })),
-        refund: refund > 0 ? { method, reference } : undefined,
+        refund: refund > 0 ? { method, reference: cleanCode(reference, method === 'mpesa') } : undefined,
       })
       toast.success(refund > 0 ? `Returned. Pay back ${money(refund)}.` : 'Returned')
       onDone()
@@ -99,7 +100,7 @@ export function ReturnDialog({ sale, onClose, onDone }: { sale: SaleDetail; onCl
                 </NativeSelect>
               </Field>
               <Field label={method === 'mpesa' ? 'M-Pesa code' : 'Reference'} htmlFor="ret-ref" error={errors.reference}>
-                <Input id="ret-ref" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} />
+                <CodeInput id="ret-ref" mpesa={method === 'mpesa'} value={reference} onChange={setReference} />
               </Field>
             </div>
           )}

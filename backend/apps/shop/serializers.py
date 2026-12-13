@@ -28,19 +28,36 @@ class ShopItemSerializer(serializers.ModelSerializer):
     is_low = serializers.BooleanField(read_only=True)
     scan_code = serializers.CharField(read_only=True)
     opening_quantity = serializers.IntegerField(write_only=True, required=False, min_value=0, default=0)
+    opening_store_quantity = serializers.IntegerField(write_only=True, required=False, min_value=0, default=0)
+    packs = serializers.SerializerMethodField()
+    store_packs = serializers.SerializerMethodField()
     reorder_level = serializers.IntegerField(required=False, min_value=0)
 
     class Meta:
         model = ShopItem
         fields = [
             "id", "code", "barcode", "scan_code", "name", "brand", "part_number", "category_id", "category_name",
-            "product_id", "product", "fits", "location", "cost_price", "selling_price", "quantity", "reorder_level",
-            "is_low", "notes", "is_active", "created_at", "updated_at", "opening_quantity",
+            "product_id", "product", "fits", "location", "cost_price", "selling_price", "wholesale_price", "quantity", "store_quantity", "box_size", "carton_size",
+            "packs", "store_packs", "reorder_level",
+            "is_low", "notes", "is_active", "created_at", "updated_at", "opening_quantity", "opening_store_quantity",
         ]
-        read_only_fields = ["code", "quantity", "created_at", "updated_at"]
+        read_only_fields = ["code", "quantity", "store_quantity", "created_at", "updated_at"]
         # Barcode clashes get a clearer message in validate_barcode.
         validators = []
         extra_kwargs = {"barcode": {"validators": []}}
+
+    def get_packs(self, obj):
+        return obj.packs(obj.quantity)
+
+    def get_store_packs(self, obj):
+        return obj.packs(obj.store_quantity)
+
+    def validate(self, data):
+        box = data.get("box_size", getattr(self.instance, "box_size", None))
+        carton = data.get("carton_size", getattr(self.instance, "carton_size", None))
+        if carton and not box:
+            raise serializers.ValidationError({"carton_size": "Say how many pieces are in a box first."})
+        return data
 
     def get_category_name(self, obj):
         return str(obj.category) if obj.category_id else ""
@@ -77,7 +94,7 @@ class MovementSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ShopStockMovement
-        fields = ["id", "item", "change", "quantity_after", "reason", "reason_display", "note", "user_name", "created_at"]
+        fields = ["id", "item", "place", "change", "quantity_after", "reason", "reason_display", "note", "user_name", "created_at"]
 
     def get_user_name(self, obj):
         return obj.user.full_name if obj.user_id else ""
@@ -92,10 +109,13 @@ class AdjustSerializer(serializers.Serializer):
     quantity = serializers.IntegerField(min_value=0)
     reason = serializers.ChoiceField(choices=ShopStockMovement.Reason.choices)
     note = serializers.CharField(required=False, allow_blank=True, max_length=255, default="")
+    place = serializers.ChoiceField(choices=ShopStockMovement.Place.choices, default=ShopStockMovement.Place.SHOP)
 
     def validate(self, data):
         if data["mode"] != "set" and data["quantity"] == 0:
             raise serializers.ValidationError({"quantity": "Enter how many."})
+        if data["reason"] == ShopStockMovement.Reason.MOVED:
+            raise serializers.ValidationError({"reason": "Use Move stock to move between the store and the shop."})
         if data["reason"] == ShopStockMovement.Reason.OPENING:
             raise serializers.ValidationError({"reason": "Opening stock is set when the part is added."})
         return data

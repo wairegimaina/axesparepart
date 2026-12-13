@@ -6,6 +6,7 @@ import { date, dateTime, money, moneyCents } from '@/lib/format'
 import { printHtml } from '@/lib/print'
 import { shareUrl, whatsappLink, type ShopDoc } from '@/lib/shop'
 import { cn } from '@/lib/utils'
+import { DocHeader } from './DocHeader'
 
 const isMoney = (v?: string | null) => v !== undefined && v !== null && v !== ''
 const nonZero = (v?: string | null) => isMoney(v) && Number(v) !== 0
@@ -17,23 +18,16 @@ export function A4Document({ doc, className }: { doc: ShopDoc; className?: strin
   const isReceipt = doc.kind === 'receipt'
   return (
     <div className={cn('bg-white text-[13px] leading-snug text-black', className)}>
-      <div className="flex items-start justify-between gap-6 border-b-2 border-black pb-4">
-        <div className="min-w-0">
-          <p className="text-xl font-bold">{s.name}</p>
-          {s.address && <p>{s.address}</p>}
-          <p>{[s.phone, s.email].filter(Boolean).join(' · ')}</p>
-          {s.kra_pin && <p>KRA PIN: {s.kra_pin}</p>}
-        </div>
-        <div className="shrink-0 text-right">
-          <p className="text-2xl font-semibold uppercase tracking-wide">{doc.title}</p>
-          <p className="font-mono">{doc.number}</p>
-          <p>Date: {date(doc.date)}</p>
-          {doc.due_date && Number(doc.balance) > 0 && <p>Due: {date(doc.due_date)}</p>}
-          {doc.valid_until && <p>Valid until: {date(doc.valid_until)}</p>}
-          {doc.expected_on && <p>Needed by: {date(doc.expected_on)}</p>}
-          {['cancelled', 'void', 'expired', 'declined'].includes(doc.status) && <p className="mt-1 font-bold uppercase">{doc.status_display}</p>}
-        </div>
-      </div>
+      <DocHeader title={doc.title} when={doc.date} shop={s}>
+        <p className="font-mono">No. {doc.number}</p>
+        {doc.due_date && Number(doc.balance) > 0 && <p>Due: {date(doc.due_date)}</p>}
+        {doc.valid_until && <p>Valid until: {date(doc.valid_until)}</p>}
+        {doc.expected_on && <p>Needed by: {date(doc.expected_on)}</p>}
+        {['cancelled', 'void', 'expired', 'declined'].includes(doc.status) && <p className="font-bold text-[#facc15] uppercase">{doc.status_display}</p>}
+      </DocHeader>
+      {(s.address || s.kra_pin) && (
+        <p className="border-b-2 border-[#0b1b3f] px-1 py-1.5 text-xs text-neutral-700">{[s.address, s.kra_pin && `KRA PIN: ${s.kra_pin}`].filter(Boolean).join(' · ')}</p>
+      )}
 
       {c && (
         <div className="mt-4">

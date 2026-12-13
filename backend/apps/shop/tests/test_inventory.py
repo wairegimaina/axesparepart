@@ -128,9 +128,9 @@ class ShopInventoryTests(TestCase):
 
     def test_import_dry_run_create_then_update_by_code(self):
         rows = [
-            ["", "Brake cable", "Bajaj", "BC-1", 6901234567892, "", "Boxer; CT100", "C4", 120, 250, 30, 5, ""],
-            ["", "", "", "", "", "", "", "", "", 100, "", "", ""],
-            ["", "Horn", "", "", "", "", "", "", "", "abc", "", "", ""],
+            ["", "Brake cable", "Bajaj", "BC-1", 6901234567892, "", "Boxer; CT100", "C4", 120, 250, 210, 30, 5, ""],
+            ["", "", "", "", "", "", "", "", "", 100, "", "", "", ""],
+            ["", "Horn", "", "", "", "", "", "", "", "abc", "", "", "", ""],
         ]
         r = self.api.post("/api/shop/items/import/", {"file": self._xlsx(rows), "dry_run": "true"}, format="multipart")
         self.assertEqual((r.json()["created"], len(r.json()["errors"])), (1, 2), r.content)
@@ -139,15 +139,15 @@ class ShopInventoryTests(TestCase):
         r = self.api.post("/api/shop/items/import/", {"file": self._xlsx(rows[:1])}, format="multipart")
         self.assertEqual(r.json()["created"], 1, r.content)
         item = ShopItem.objects.get()
-        self.assertEqual((item.barcode, item.quantity, item.fits, item.reorder_level), ("6901234567892", 30, "Boxer\nCT100", 5))
+        self.assertEqual((item.barcode, item.quantity, item.fits, item.reorder_level, str(item.wholesale_price)), ("6901234567892", 30, "Boxer\nCT100", 5, "210.00"))
 
         # Export, change price and stock, import back: same part updated, stock change recorded.
         exported = load_workbook(BytesIO(self.api.get("/api/shop/items/export/").content))["Stock"]
         row = [c.value for c in exported[2]]
         self.assertEqual(row[0], item.code)
-        row[9], row[10] = 270, 25
+        row[9], row[10], row[11] = 270, None, 25
         r = self.api.post("/api/shop/items/import/", {"file": self._xlsx([row])}, format="multipart")
         self.assertEqual((r.json()["created"], r.json()["updated"]), (0, 1), r.content)
         item.refresh_from_db()
-        self.assertEqual((str(item.selling_price), item.quantity), ("270.00", 25))
+        self.assertEqual((str(item.selling_price), item.wholesale_price, item.quantity), ("270.00", None, 25))
         self.assertTrue(item.movements.filter(reason="correction", change=-5).exists())

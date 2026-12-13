@@ -46,13 +46,33 @@ class InLine:
     unit_cost: Decimal
     selling_price: Decimal | None  # set a new shop price while receiving
     order_line_id: int | None = None
+    to_store: bool = False  # into the store (boxes), not onto the shop shelves
+    box_size: int | None = None  # set the part's pack sizes while receiving
+    carton_size: int | None = None
+
+    @property
+    def place(self) -> str:
+        return services.STORE if self.to_store else services.SHOP
 
     @property
     def total(self) -> Decimal:
         return (self.unit_cost * self.quantity).quantize(CENT)
 
 
-def parse_in_lines(raw: list[dict]) -> list[InLine]:
+def _pack(v, field, n) -> int | None:
+    if v in (None, ""):
+        return None
+    try:
+        size = int(v)
+    except (TypeError, ValueError):
+        raise ValidationError({"lines": f"Line {n}: {field} must be a whole number."})
+    if size < 1:
+        raise ValidationError({"lines": f"Line {n}: {field} must be at least 1."})
+    return size
+
+
+def parse_in_lines(raw: list[dict], to_store=False) -> list[InLine]:
+    """to_store: where the delivery goes unless a line says otherwise (line "to_store")."""
     if not raw:
         raise ValidationError({"lines": "Add the parts that came in."})
     items = {i.id: i for i in ShopItem.objects.filter(id__in=[r.get("item_id") for r in raw if r.get("item_id")])}
@@ -89,7 +109,11 @@ def parse_in_lines(raw: list[dict]) -> list[InLine]:
                 raise ValidationError({"lines": f"Line {n}: name the new part."})
             if new["barcode"] and ShopItem.objects.filter(barcode=new["barcode"]).exists():
                 raise ValidationError({"lines": f"Line {n}: barcode {new['barcode']} is already on another part."})
-        out.append(InLine(item, new, qty, cost, sell, int(r["order_line_id"]) if r.get("order_line_id") else None))
+        box, carton = _pack(r.get("box_size"), "pieces per box", n), _pack(r.get("carton_size"), "boxes per carton", n)
+        if carton and not (box or (item and item.box_size)):
+            raise ValidationError({"lines": f"Line {n}: say how many pieces are in a box first."})
+        out.append(InLine(item, new, qty, cost, sell, int(r["order_line_id"]) if r.get("order_line_id") else None,
+                          bool(r.get("to_store", to_store)), box, carton))
     return out
 
 
@@ -137,28 +161,41 @@ def receive_stock(*, user, supplier: ShopSupplier, lines: list[InLine], supplier
             ln.item = ShopItem.objects.create(
                 name=ln.new["name"][:200], brand=ln.new["brand"][:100], part_number=ln.new["part_number"][:80],
                 barcode=ln.new["barcode"][:64], cost_price=ln.unit_cost, selling_price=ln.selling_price or ZERO,
-                created_by=user,
+                box_size=ln.box_size, carton_size=ln.carton_size if ln.box_size else None, created_by=user,
             )
     # Lock parts in id order, then average the cost in and add the stock.
     got = defaultdict(lambda: [0, ZERO])
+    places = defaultdict(int)
     for ln in lines:
         got[ln.item.id][0] += ln.quantity
         got[ln.item.id][1] += ln.total
+        places[(ln.item.id, ln.place)] += ln.quantity
     locked = {i.id: i for i in ShopItem.objects.select_for_update().filter(id__in=got).order_by("id")}
     for ln in lines:
         ShopPurchaseLine.objects.create(purchase=purchase, item=locked[ln.item.id], quantity=ln.quantity,
-                                        unit_cost=ln.unit_cost, line_total=ln.total, order_line_id=ln.order_line_id)
+                                        unit_cost=ln.unit_cost, line_total=ln.total, order_line_id=ln.order_line_id,
+                                        to_store=ln.to_store)
+    note = f"{purchase.number} {supplier.name}"[:255]
     for item_id, (qty, value) in got.items():
         item = locked[item_id]
-        on_hand = max(item.quantity, 0)
+        on_hand = max(item.quantity, 0) + max(item.store_quantity, 0)  # store and shelves share one average cost
         item.cost_price = ((item.cost_price * on_hand + value) / (on_hand + qty)).quantize(CENT)
         fields = ["cost_price", "updated_at"]
         new_price = next((ln.selling_price for ln in reversed(lines) if ln.item.id == item_id and ln.selling_price is not None), None)
         if new_price is not None:
             item.selling_price = new_price
             fields.append("selling_price")
+        box = next((ln.box_size for ln in reversed(lines) if ln.item.id == item_id and ln.box_size), None)
+        carton = next((ln.carton_size for ln in reversed(lines) if ln.item.id == item_id and ln.carton_size), None)
+        if box and box != item.box_size:
+            item.box_size = box
+            fields.append("box_size")
+        if carton and carton != item.carton_size:
+            item.carton_size = carton
+            fields.append("carton_size")
         item.save(update_fields=fields)
-        services.adjust(item, qty, R.RECEIVED, user, f"{purchase.number} {supplier.name}"[:255])
+    for (item_id, place), qty in sorted(places.items()):
+        services.adjust(locked[item_id], qty, R.RECEIVED, user, note, place=place)
     if paid > 0:
         pay_supplier(user=user, supplier=supplier, amount=paid, method=payment.get("method", "cash"),
                      reference=payment.get("reference", ""), purchase=purchase)
@@ -256,13 +293,14 @@ def cancel_purchase(purchase: ShopPurchase, user, reason: str) -> ShopPurchase:
         raise ValidationError("Parts from this delivery were sent back already, so it can't be cancelled.")
     back = defaultdict(int)
     for ln in purchase.lines.all():
-        back[ln.item_id] += ln.quantity
-    items = list(ShopItem.objects.select_for_update().filter(id__in=back).order_by("id"))
-    short = [f"{i.name}: {i.quantity} left of {back[i.id]}" for i in items if i.quantity < back[i.id]]
+        back[(ln.item_id, services.STORE if ln.to_store else services.SHOP)] += ln.quantity
+    items = {i.id: i for i in ShopItem.objects.select_for_update().filter(id__in={k[0] for k in back}).order_by("id")}
+    short = [f"{items[i].name}: {getattr(items[i], services.FIELD[pl])} left {'in the store' if pl == services.STORE else 'on the shelves'} of {q}"
+             for (i, pl), q in back.items() if getattr(items[i], services.FIELD[pl]) < q]
     if short:
-        raise ValidationError("Some of these parts are already sold, so the delivery can't be taken off stock. " + "; ".join(short))
-    for item in items:
-        services.adjust(item, -back[item.id], R.UNRECEIVED, user, purchase.number)
+        raise ValidationError("Some of these parts are already sold or moved, so the delivery can't be taken off stock. " + "; ".join(short))
+    for (item_id, place), qty in sorted(back.items()):
+        services.adjust(items[item_id], -qty, R.UNRECEIVED, user, purchase.number, place=place)
     purchase.status = ShopPurchase.Status.CANCELLED
     purchase.cancelled_at = timezone.now()
     purchase.cancelled_by = user
@@ -328,25 +366,35 @@ def return_to_supplier(*, purchase: ShopPurchase, user, lines: list[dict], reaso
 
     # Take the parts off stock. The average cost of what's left takes out what these cost.
     by_item = defaultdict(lambda: [0, ZERO])
+    by_place = defaultdict(int)
     for (ln, q), v in zip(picked, values):
         by_item[ln.item_id][0] += q
         by_item[ln.item_id][1] += ln.unit_cost * q
+        by_place[(ln.item_id, services.STORE if ln.to_store else services.SHOP)] += q
     ret = ShopSupplierReturn.objects.create(
         number=DocumentCounter.next("SRN"), purchase=purchase, supplier=purchase.supplier, value=value,
         refund_amount=refund_amount, refund_method=method, refund_reference=reference, reason=reason.strip()[:255],
         returned_by=user,
     )
-    for item in ShopItem.objects.select_for_update().filter(id__in=by_item).order_by("id"):
+    note = f"{ret.number} {purchase.supplier.name}"[:255]
+    items = {i.id: i for i in ShopItem.objects.select_for_update().filter(id__in=by_item).order_by("id")}
+    for (item_id, place), qty in by_place.items():
+        item = items[item_id]
+        have = getattr(item, services.FIELD[place])
+        if have < qty:
+            where = "in the store" if place == services.STORE else "on the shelves"
+            raise ValidationError({"lines": f"{item.name}: only {have} {where}, so {qty} can't go back. Move them there first."})
+    for item in items.values():
         qty, cost = by_item[item.id]
-        if item.quantity < qty:
-            raise ValidationError({"lines": f"{item.name}: only {item.quantity} in stock, so {qty} can't go back."})
-        left = item.quantity - qty
+        on_hand = item.quantity + item.store_quantity
+        left = on_hand - qty
         if left > 0:
-            avg = ((item.cost_price * item.quantity - cost) / left).quantize(CENT)
+            avg = ((item.cost_price * on_hand - cost) / left).quantize(CENT)
             if avg > 0:
                 item.cost_price = avg
                 item.save(update_fields=["cost_price", "updated_at"])
-        services.adjust(item, -qty, R.SENT_BACK, user, f"{ret.number} {purchase.supplier.name}"[:255])
+    for (item_id, place), qty in sorted(by_place.items()):
+        services.adjust(items[item_id], -qty, R.SENT_BACK, user, note, place=place)
     for (ln, q), v in zip(picked, values):
         ShopSupplierReturnLine.objects.create(ret=ret, purchase_line=ln, quantity=q, value=v)
         ln.returned_quantity += q

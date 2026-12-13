@@ -74,8 +74,9 @@ def build(start: date, end: date) -> dict:
     customers_overdue = owing_sales.filter(due_date__lt=today).aggregate(s=Sum(F("total") - F("amount_paid")))["s"] or ZERO
     we_owe = ShopPurchase.objects.filter(status=ShopPurchase.Status.COMPLETED, amount_paid__lt=F("total")).aggregate(
         s=Sum(F("total") - F("amount_paid")))["s"] or ZERO
-    stocked = ShopItem.objects.filter(quantity__gt=0)
-    sv = stocked.aggregate(cost=Sum(F("quantity") * F("cost_price")), retail=Sum(F("quantity") * F("selling_price")))
+    stocked = ShopItem.objects.filter(Q(quantity__gt=0) | Q(store_quantity__gt=0))
+    on_hand = F("quantity") + F("store_quantity")  # shelves and store
+    sv = stocked.aggregate(cost=Sum(on_hand * F("cost_price")), retail=Sum(on_hand * F("selling_price")))
     stock_cost, stock_retail = sv["cost"] or ZERO, sv["retail"] or ZERO
     with_agents = AgentLoad.objects.filter(status__in=["out", "submitted"]).count()
 
@@ -130,7 +131,7 @@ def build(start: date, end: date) -> dict:
     sold_ids = set(parts)
     last_sold = dict(ShopSaleLine.objects.filter(sale__status=ShopSale.Status.COMPLETED, item__isnull=False)
                      .values_list("item_id").annotate(m=Max("sale__sold_at")))
-    slow = [{"item_id": i.id, "code": i.code, "name": i.name, "quantity": i.quantity, "value": _q(i.quantity * i.cost_price),
+    slow = [{"item_id": i.id, "code": i.code, "name": i.name, "quantity": i.quantity + i.store_quantity, "value": _q((i.quantity + i.store_quantity) * i.cost_price),
              "last_sold": last_sold.get(i.id)} for i in stocked.exclude(id__in=sold_ids).filter(is_active=True)]
     slow.sort(key=lambda r: -Decimal(r["value"]))
 
