@@ -58,6 +58,8 @@ export function PackQtyInput({ sizes, value, onChange, max, className, id }: {
   const total = (q: typeof parts) => q.cartons * (sizes.box_size || 0) * (sizes.carton_size || 0) + q.boxes * (sizes.box_size || 0) + q.pieces
   const set = (k: keyof typeof parts, raw: string) => {
     const q = { ...parts, [k]: Math.max(0, Math.floor(Number(raw) || 0)) }
+    // A new line starts as 1 piece: typing cartons or boxes replaces that, so it isn't "10 cartons + 1 piece".
+    if (k !== 'pieces' && parts.cartons === 0 && parts.boxes === 0 && parts.pieces === 1 && q[k] > 0) q.pieces = 0
     const t = total(q)
     setParts(q)
     setLast(t)
@@ -66,7 +68,7 @@ export function PackQtyInput({ sizes, value, onChange, max, className, id }: {
   const field = (k: keyof typeof parts, label: string) => (
     <label className="grid gap-0.5 text-xs text-muted-foreground">
       {label}
-      <Input id={k === 'pieces' ? id : undefined} type="number" inputMode="numeric" min={0} className="w-20 text-right text-foreground"
+      <Input id={k === 'pieces' ? id : undefined} type="number" inputMode="numeric" min={0} className="w-20 bg-background text-right text-foreground"
         value={parts[k] || ''} placeholder="0" onChange={(e) => set(k, e.target.value)} />
     </label>
   )
@@ -76,9 +78,9 @@ export function PackQtyInput({ sizes, value, onChange, max, className, id }: {
       <div className="flex flex-wrap items-end gap-2">
         {sizes.box_size && sizes.carton_size ? field('cartons', 'Cartons') : null}
         {sizes.box_size ? field('boxes', 'Boxes') : null}
-        {field('pieces', 'Pieces')}
+        {field('pieces', sizes.box_size ? 'Loose pieces' : 'Pieces')}
       </div>
-      {sizes.box_size ? <p className={cn('text-xs', over ? 'text-destructive' : 'text-muted-foreground')}>= {value} pcs{over && ` · only ${max} there`}</p>
+      {sizes.box_size ? <p className={cn('w-fit rounded-md px-2 py-1 text-sm font-semibold', over ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary')}>= {value.toLocaleString()} pieces{over && ` · only ${max} there`}</p>
         : over && <p className="text-xs text-destructive">Only {max} there</p>}
     </div>
   )

@@ -230,7 +230,7 @@ function ReceiveForm({ order }: { order?: OrderDetail }) {
               {lines.map((l) => {
                 const margin = Number(l.selling_price) && Number(l.unit_cost) ? (Number(l.selling_price) - Number(l.unit_cost)) / Number(l.selling_price) : null
                 return (
-                  <li key={l.key} className="grid gap-2 p-3">
+                  <li key={l.key} className="grid gap-3 p-3">
                     <div className="flex items-start gap-2">
                       <div className="min-w-0 flex-1">
                         {l.item_id ? <p className="font-medium break-words">{l.name}</p> : (
@@ -244,31 +244,54 @@ function ReceiveForm({ order }: { order?: OrderDetail }) {
                       </div>
                       <Button type="button" size="icon" variant="ghost" aria-label={`Remove ${l.name || 'line'}`} onClick={() => setLines(lines.filter((x) => x.key !== l.key))}><Trash2 /></Button>
                     </div>
-                    <div className="flex flex-wrap items-end gap-2 text-sm">
-                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Pcs in a box</span>
-                        <Input type="number" min={1} inputMode="numeric" className="w-24" value={l.box_size} placeholder="none" aria-label="Pieces in a box"
-                          onChange={(e) => set(l.key, { box_size: e.target.value })} /></label>
-                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Boxes in a carton</span>
-                        <Input type="number" min={1} inputMode="numeric" className="w-24" value={l.box_size ? l.carton_size : ''} disabled={!l.box_size} placeholder="none" aria-label="Boxes in a carton"
-                          onChange={(e) => set(l.key, { carton_size: e.target.value })} /></label>
-                      {(l.box_size !== l.old_box || l.carton_size !== l.old_carton) && l.item_id && <span className="pb-2 text-xs text-amber-700">Updates the part's pack size</span>}
+                    <div className="grid gap-3 rounded-lg bg-muted/40 p-3 sm:grid-cols-2">
+                      <div className="grid content-start gap-2">
+                        <p className="flex flex-wrap items-center gap-x-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          <span>1 · How it's packed</span>
+                          {(l.box_size !== l.old_box || l.carton_size !== l.old_carton) && l.item_id && <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium normal-case tracking-normal text-amber-800">new pack size, saved on the part</span>}
+                        </p>
+                        <label className="flex items-center gap-2 text-sm">
+                          <span className="w-16 shrink-0">1 box =</span>
+                          <Input type="number" min={1} inputMode="numeric" className="w-20 bg-background text-right" value={l.box_size} placeholder="—" aria-label="Pieces in one box"
+                            onChange={(e) => set(l.key, { box_size: e.target.value })} />
+                          <span>pieces</span>
+                        </label>
+                        <label className={cn('flex items-center gap-2 text-sm', !l.box_size && 'opacity-50')}>
+                          <span className="w-16 shrink-0">1 carton =</span>
+                          <Input type="number" min={1} inputMode="numeric" className="w-20 bg-background text-right" value={l.box_size ? l.carton_size : ''} disabled={!l.box_size} placeholder="—" aria-label="Boxes in one carton"
+                            onChange={(e) => set(l.key, { carton_size: e.target.value })} />
+                          <span>boxes</span>
+                        </label>
+                        <p className="text-xs text-muted-foreground">{(() => {
+                          const z = lineSizes(l)
+                          if (!z.box_size) return 'Not boxed? Leave empty and count in pieces.'
+                          if (!z.carton_size) return 'No cartons? Leave the carton empty.'
+                          return `So 1 carton = ${(z.box_size * z.carton_size).toLocaleString()} pieces.`
+                        })()}</p>
+                      </div>
+                      <div className="grid content-start gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">2 · How many came</p>
+                        {lineSizes(l).box_size
+                          ? <PackQtyInput key={`${l.box_size}-${l.carton_size}`} sizes={lineSizes(l)} value={l.quantity} onChange={(q) => set(l.key, { quantity: q })} />
+                          : <label className="flex items-center gap-2 text-sm">
+                              <Input type="number" min={1} inputMode="numeric" className="w-24 bg-background text-right" value={l.quantity} aria-label="Quantity" onChange={(e) => set(l.key, { quantity: Math.max(1, Number(e.target.value) || 1) })} />
+                              <span>pieces</span>
+                            </label>}
+                      </div>
                     </div>
-                    <div className="grid gap-1 text-sm">
-                      <span className="text-xs text-muted-foreground">How many came</span>
-                      {lineSizes(l).box_size
-                        ? <PackQtyInput key={`${l.box_size}-${l.carton_size}`} sizes={lineSizes(l)} value={l.quantity} onChange={(q) => set(l.key, { quantity: q })} />
-                        : <Input type="number" min={1} inputMode="numeric" className="w-28" value={l.quantity} aria-label="Quantity" onChange={(e) => set(l.key, { quantity: Math.max(1, Number(e.target.value) || 1) })} />}
+                    <div className="grid gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">3 · Price for one piece</p>
+                      <div className="grid grid-cols-2 gap-2 text-sm">
+                        <label className="grid gap-1"><span className="text-xs text-muted-foreground">We paid (cost)</span>
+                          <Input type="number" min={0} step="any" inputMode="decimal" value={l.unit_cost} aria-label="Cost of one piece" onChange={(e) => set(l.key, { unit_cost: e.target.value })} /></label>
+                        <label className="grid gap-1"><span className="text-xs text-muted-foreground">We sell at (retail)</span>
+                          <Input type="number" min={0} step="any" inputMode="decimal" value={l.selling_price} aria-label="Selling price of one piece"
+                            className={cn(l.old_selling !== null && l.selling_price !== l.old_selling && 'border-amber-500')} onChange={(e) => set(l.key, { selling_price: e.target.value })} /></label>
+                      </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 text-sm">
-                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Cost per piece</span>
-                        <Input type="number" min={0} step="any" inputMode="decimal" value={l.unit_cost} aria-label="Buying price each" onChange={(e) => set(l.key, { unit_cost: e.target.value })} /></label>
-                      <label className="grid gap-1"><span className="text-xs text-muted-foreground">Selling price</span>
-                        <Input type="number" min={0} step="any" inputMode="decimal" value={l.selling_price} aria-label="Selling price"
-                          className={cn(l.old_selling !== null && l.selling_price !== l.old_selling && 'border-amber-500')} onChange={(e) => set(l.key, { selling_price: e.target.value })} /></label>
-                    </div>
-                    <p className="flex justify-between text-xs text-muted-foreground">
-                      <span>{margin !== null && <span className={cn(margin < 0.1 && 'text-destructive')}>Margin {(margin * 100).toFixed(0)}%</span>}</span>
-                      <span className="font-semibold text-foreground tabular-nums">{money(Number(l.unit_cost || 0) * l.quantity)}</span>
+                    <p className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm">
+                      <span className="text-xs text-muted-foreground">{margin !== null && <span className={cn(margin < 0.1 && 'text-destructive')}>Profit {(margin * 100).toFixed(0)}% of the price</span>}</span>
+                      <span className="text-muted-foreground">{l.quantity.toLocaleString()} pcs × {money(Number(l.unit_cost || 0))} = <b className="text-foreground tabular-nums">{money(Number(l.unit_cost || 0) * l.quantity)}</b></span>
                     </p>
                   </li>
                 )

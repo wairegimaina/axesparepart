@@ -35,7 +35,7 @@ export function PaymentFields({ value, onChange, total, errors = {}, paying = fa
             <span>Cash given</span>
             <Input type="number" min="0" step="any" inputMode="decimal" value={value.tendered} placeholder="For change" onChange={(e) => set({ tendered: e.target.value })} />
           </label>
-        ) : (
+        ) : value.method === 'cash' ? null : (
           <label className="grid gap-1 text-sm">
             <span>{value.method === 'mpesa' ? 'M-Pesa code' : 'Reference'}</span>
             <CodeInput mpesa={value.method === 'mpesa'} value={value.reference} onChange={(reference) => set({ reference })} placeholder={value.method === 'mpesa' ? 'e.g. SLK4H7XYZ' : ''} aria-invalid={!!errors.reference} />
