@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Field, Loading, PageHeader } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -15,7 +16,6 @@ interface MarketSettings {
   share_min_markup_percent: string
   default_low_stock_threshold: number
   staff_commission_percent: string
-  agent_commission_percent: string
   currency: string
   delivery_fee: string
   free_delivery_threshold: string
@@ -35,7 +35,7 @@ export default function Settings() {
   const form = useForm<FormValues>({
     values: q.data ? {
       default_markup_percent: q.data.default_markup_percent, share_min_markup_percent: q.data.share_min_markup_percent, default_low_stock_threshold: String(q.data.default_low_stock_threshold),
-      staff_commission_percent: q.data.staff_commission_percent, agent_commission_percent: q.data.agent_commission_percent,
+      staff_commission_percent: q.data.staff_commission_percent,
       delivery_fee: q.data.delivery_fee, free_delivery_threshold: q.data.free_delivery_threshold,
       support_phone: q.data.support_phone, support_whatsapp: q.data.support_whatsapp,
       support_email: q.data.support_email, support_hours: q.data.support_hours,
@@ -82,10 +82,7 @@ export default function Settings() {
             hint={`Paid to the team member who handled the order, on its parts subtotal. A KES 10,000 order earns KES ${(100 * Number(form.watch('staff_commission_percent') || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 })}. 0 = off.`}>
             <Input id="commission" type="number" step="0.05" min="0" {...form.register('staff_commission_percent')} />
           </Field>
-          <Field label="Field agent commission (%)" htmlFor="agent-commission" error={e.agent_commission_percent?.message}
-            hint={`What field agents earn on what they sell. KES 10,000 of sales earns KES ${(100 * Number(form.watch('agent_commission_percent') || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 })}. An agent can have their own % in Field agents.`}>
-            <Input id="agent-commission" type="number" step="0.05" min="0" max="100" {...form.register('agent_commission_percent')} />
-          </Field>
+          <p className="self-end text-sm text-muted-foreground">Field agent commission and mechanic loyalty points are set in <Link to="/shop/settings" className="text-primary underline">My Shop → Settings</Link>.</p>
         </section>
         <section className="grid gap-5 surface p-5 sm:grid-cols-2">
           <h2 className="font-semibold sm:col-span-2">Delivery</h2>

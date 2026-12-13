@@ -1,5 +1,5 @@
 import type { Me } from '@/lib/types'
-import { BarChart3, Bike, Building2, Calculator, ClipboardList, FileText, Package, Receipt, ScanBarcode, Truck, Users, Wallet, Warehouse } from 'lucide-react'
+import { BarChart3, Bike, Building2, Calculator, ClipboardList, FileText, Package, Receipt, ScanBarcode, Truck, Users, Wallet, Warehouse, Wrench } from 'lucide-react'
 
 /** Build phases already live. Sections from later phases show "Soon". */
 export const LIVE_PHASE = 5
@@ -13,6 +13,7 @@ export const SHOP_SECTIONS = [
   { label: 'Sales & invoices', to: '/shop/invoices', icon: FileText, phase: 2, description: 'Numbered invoices with part payments, returns and refunds, and sending by WhatsApp.' },
   { label: 'Receipts', to: '/shop/receipts', icon: Receipt, phase: 2, description: 'A receipt for every payment, printed on A4 or the thermal printer.' },
   { label: 'Customers', to: '/shop/customers', icon: Users, phase: 2, description: 'Mechanics, garages and regulars, with credit limits, statements and who owes what.' },
+  { label: 'Mechanics', to: '/shop/mechanics', icon: Wrench, phase: 2, description: 'Fundis who bring customers: loyalty points on every sale they bring, paid out in cash or M-Pesa.' },
   { label: 'Stock received', to: '/shop/purchases', icon: Truck, phase: 3, description: 'Deliveries from suppliers: scan them in, set buying and selling prices, print labels.' },
   { label: 'Suppliers', to: '/shop/suppliers', icon: Building2, phase: 3, ownerOnly: true, description: 'Who you buy from, what you owe each one, and paying them.' },
   { label: 'Field agents', to: '/shop/agents', icon: Bike, phase: 4, description: 'Agents selling outside: stock for the day, sales from their phone, check-in, shortages and commission.' },

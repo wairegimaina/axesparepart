@@ -8,7 +8,7 @@ Notes
 - Cost is what the parts cost when sold (kept on each sale line).
 - Returns come off the sale they belong to (its total and, for parts put back on the shelf, its cost),
   so revenue and profit are what was kept. Refunds paid back come off money in, on the day paid.
-- Net profit = gross profit - expenses - agent commission - agent shortages, plus/minus counter cash
+- Net profit = gross profit - expenses - agent commission - mechanic loyalty paid - agent shortages, plus/minus counter cash
   over/short from the end-of-day cash-ups (all in the period).
 """
 
@@ -20,7 +20,7 @@ from django.db.models import Count, F, Max, Q, Sum
 from django.utils import timezone
 
 from .models import (
-    AgentLoad, CashUp, ShopCustomer, ShopExpense, ShopItem, ShopPurchase, ShopReceipt, ShopReturn, ShopReturnLine, ShopSale,
+    AgentLoad, CashUp, MechanicPayout, ShopCustomer, ShopExpense, ShopItem, ShopPurchase, ShopReceipt, ShopReturn, ShopReturnLine, ShopSale,
     ShopSaleLine,
 )
 
@@ -65,7 +65,8 @@ def build(start: date, end: date) -> dict:
     la = loads.aggregate(com=Sum("commission"), stock=Sum("stock_short_value"), cash=Sum("cash_short", filter=Q(cash_short__gt=0)))
     commission, short_stock, short_cash = la["com"] or ZERO, la["stock"] or ZERO, la["cash"] or ZERO
     till = CashUp.objects.filter(day__range=(start, end)).aggregate(s=Sum("difference"))["s"] or ZERO
-    net = gross - exp_total - commission - short_stock - short_cash + till
+    loyalty_paid = MechanicPayout.objects.filter(voided_at__isnull=True, paid_at__range=(t0, t1)).aggregate(s=Sum("amount"))["s"] or ZERO
+    net = gross - exp_total - commission - loyalty_paid - short_stock - short_cash + till
 
     # ----- now (not limited to the period) -----
     today = timezone.localdate()
@@ -175,7 +176,7 @@ def build(start: date, end: date) -> dict:
         "summary": {
             "sales_count": sales.count(), "revenue": _q(revenue), "discounts": _q(agg["disc"]), "cost": _q(cost),
             "gross_profit": _q(gross), "margin": _pct(gross, revenue), "agent_revenue": _q(agent_rev), "shop_revenue": _q(revenue - agent_rev),
-            "expenses": _q(exp_total), "commission": _q(commission), "shortages": _q(short_stock + short_cash),
+            "expenses": _q(exp_total), "commission": _q(commission), "loyalty_paid": _q(loyalty_paid), "shortages": _q(short_stock + short_cash),
             "till_difference": _q(till), "returns_count": ret_agg["n"], "returns_value": _q(ret_agg["v"]),
             "refunds": _q(sum(refunds.values(), ZERO)), "net_profit": _q(net),
         },
@@ -216,7 +217,7 @@ def to_excel(r: dict) -> bytes:
     sheet("Summary", [f"{r['from']} to {r['to']}", "KES"], [
         ["Sales (number)", s["sales_count"]], ["Revenue", s["revenue"]], ["  of which by agents", s["agent_revenue"]],
         ["Discounts given", s["discounts"]], ["Cost of parts sold", s["cost"]], ["Gross profit", s["gross_profit"]],
-        ["Gross margin %", s["margin"]], ["Expenses", s["expenses"]], ["Agent commission", s["commission"]],
+        ["Gross margin %", s["margin"]], ["Expenses", s["expenses"]], ["Agent commission", s["commission"]], ["Mechanic loyalty paid", s["loyalty_paid"]],
         ["Agent shortages", s["shortages"]], ["Counter cash over (+) / short (-)", s["till_difference"]],
         ["Net profit", s["net_profit"]], [], ["Returns (number)", s["returns_count"]], ["Returns value", s["returns_value"]],
         ["Refunds paid back", s["refunds"]], [],

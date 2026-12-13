@@ -10,7 +10,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -63,6 +63,20 @@ class ShopSettings(models.Model):
     payment_details = models.TextField(blank=True, help_text="How to pay, printed on invoices: M-Pesa paybill/till, bank account.")
     receipt_footer = models.CharField(max_length=200, blank=True, default="Thank you for your business.")
     quote_valid_days = models.PositiveSmallIntegerField(default=14)
+    agent_commission_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal("0"), validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Share of what a field agent sells that they earn, unless the agent has their own %.",
+    )
+    loyalty_enabled = models.BooleanField(default=True, help_text="Mechanics earn points on sales they bring.")
+    loyalty_spend_per_point = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("100"), validators=[MinValueValidator(Decimal("1"))],
+        help_text="KES of sale for one point, e.g. 100 = 1 point for every KES 100.",
+    )
+    loyalty_point_value = models.DecimalField(
+        max_digits=8, decimal_places=2, default=Decimal("1"), validators=[MinValueValidator(0)],
+        help_text="KES paid out for one point.",
+    )
+    loyalty_min_redeem = models.PositiveIntegerField(default=100, help_text="Fewest points a mechanic can cash out at once.")
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
 
@@ -322,6 +336,11 @@ class ShopSale(TimeStampedModel):
                                   help_text="Id from the agent's phone, so a sale sent twice is only saved once.")
     returned_total = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"),
                                          help_text="Value of parts brought back. Already taken off total.")
+    mechanic = models.ForeignKey("ShopMechanic", null=True, blank=True, on_delete=models.PROTECT, related_name="sales",
+                                 help_text="The mechanic (fundi) who brought this sale. Earns loyalty points.")
+    mechanic_points = models.IntegerField(default=0, help_text="Points the mechanic earned (less any returns).")
+    points_spend = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True,
+                                       help_text="KES per point when it was sold, so returns take back the right number.")
 
     class Meta:
         ordering = ["-sold_at", "-id"]
@@ -660,7 +679,7 @@ class ShopAgent(TimeStampedModel):
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="shop_agent")
     commission_rate = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)],
-                                          help_text="% of what they sell. Empty = the field agent % in the main Settings.")
+                                          help_text="% of what they sell. Empty = the field agent % in Shop settings.")
     can_discount = models.BooleanField(default=False)
     max_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"),
                                                validators=[MinValueValidator(0)])
@@ -680,11 +699,10 @@ class ShopAgent(TimeStampedModel):
 
     @property
     def rate(self) -> Decimal:
-        """The commission % they earn now: their own, or the one in the main Settings."""
+        """The commission % they earn now: their own, or the one in Shop settings."""
         if self.commission_rate is not None:
             return self.commission_rate
-        from apps.core.models import MarketplaceSettings
-        return MarketplaceSettings.load().agent_commission_percent
+        return ShopSettings.load().agent_commission_percent
 
 
 class AgentLoad(TimeStampedModel):
@@ -857,3 +875,51 @@ class CashUp(models.Model):
     @property
     def left_in_till(self) -> Decimal:
         return self.counted - self.taken_out
+
+
+# ---------- mechanic loyalty ----------
+
+class ShopMechanic(TimeStampedModel):
+    """A local mechanic (fundi) who brings customers. Earns loyalty points on those sales, paid out in money."""
+
+    name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=20, blank=True, db_index=True)
+    garage = models.CharField(max_length=150, blank=True, help_text="Garage or where they work.")
+    notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [models.UniqueConstraint(fields=["phone"], condition=~Q(phone=""), name="shop_mechanic_unique_phone")]
+
+    def __str__(self):
+        return self.name
+
+    def points(self) -> int:
+        """Points they have now: earned on completed sales, less what was paid out."""
+        earned = self.sales.filter(status=ShopSale.Status.COMPLETED).aggregate(p=models.Sum("mechanic_points"))["p"] or 0
+        paid = self.payouts.filter(voided_at__isnull=True).aggregate(p=models.Sum("points"))["p"] or 0
+        return earned - paid
+
+
+class MechanicPayout(models.Model):
+    """Points cashed out: money paid to a mechanic."""
+
+    number = models.CharField(max_length=20, unique=True)
+    mechanic = models.ForeignKey(ShopMechanic, on_delete=models.PROTECT, related_name="payouts")
+    points = models.PositiveIntegerField()
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    method = models.CharField(max_length=10, choices=PaymentMethod.choices)
+    reference = models.CharField(max_length=80, blank=True)
+    note = models.CharField(max_length=255, blank=True)
+    paid_at = models.DateTimeField(default=timezone.now, db_index=True)
+    paid_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    voided_at = models.DateTimeField(null=True, blank=True)
+    void_reason = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-paid_at", "-id"]
+
+    def __str__(self):
+        return self.number

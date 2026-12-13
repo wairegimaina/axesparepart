@@ -3,8 +3,7 @@ from decimal import Decimal
 from django.test import TestCase
 
 from apps.accounts.models import User
-from apps.core.models import MarketplaceSettings
-from apps.shop.models import ShopAgent, ShopCustomer, ShopItem, ShopSale, ShopStockMovement
+from apps.shop.models import ShopAgent, ShopCustomer, ShopItem, ShopSale, ShopSettings, ShopStockMovement
 from apps.shop.services import adjust
 
 from .test_inventory import client
@@ -56,7 +55,7 @@ class AgentCommissionSettingTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser(email="owner@t.ke", password="x-pass-12345", full_name="Owner")
         self.shop = client(self.admin)
-        s = MarketplaceSettings.load()
+        s = ShopSettings.load()
         s.agent_commission_percent = Decimal("4")
         s.save()
 
@@ -70,7 +69,7 @@ class AgentCommissionSettingTests(TestCase):
         self.assertEqual((a["commission_rate"], a["own_commission_rate"]), ("4.00", None))
         b = self.add("b@t.ke", commission_rate="6")
         self.assertEqual((b["commission_rate"], b["own_commission_rate"]), ("6.00", "6.00"))
-        s = MarketplaceSettings.load()
+        s = ShopSettings.load()
         s.agent_commission_percent = Decimal("5")
         s.save()
         self.assertEqual(ShopAgent.objects.get(pk=a["id"]).rate, Decimal("5"))
@@ -78,8 +77,8 @@ class AgentCommissionSettingTests(TestCase):
         r = self.shop.patch(f"/api/shop/agents/{b['id']}/", {"commission_rate": ""}, format="json")
         self.assertEqual(r.json()["commission_rate"], "5.00")
 
-    def test_admin_settings_has_agent_commission(self):
-        r = self.shop.patch("/api/admin/settings/", {"agent_commission_percent": "3.5"}, format="json")
+    def test_shop_settings_has_agent_commission(self):
+        r = self.shop.patch("/api/shop/settings/", {"agent_commission_percent": "3.5"}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()["agent_commission_percent"], "3.50")
-        self.assertEqual(MarketplaceSettings.load().agent_commission_percent, Decimal("3.5"))
+        self.assertEqual(ShopSettings.load().agent_commission_percent, Decimal("3.5"))

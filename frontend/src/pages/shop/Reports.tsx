@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 interface Report {
   from: string
   to: string
-  summary: Record<'revenue' | 'discounts' | 'cost' | 'gross_profit' | 'margin' | 'agent_revenue' | 'shop_revenue' | 'expenses' | 'commission' | 'shortages' | 'till_difference' | 'returns_value' | 'refunds' | 'net_profit', string> & { sales_count: number; returns_count: number }
+  summary: Record<'revenue' | 'discounts' | 'cost' | 'gross_profit' | 'margin' | 'agent_revenue' | 'shop_revenue' | 'expenses' | 'commission' | 'loyalty_paid' | 'shortages' | 'till_difference' | 'returns_value' | 'refunds' | 'net_profit', string> & { sales_count: number; returns_count: number }
   money_in: { by_method: Record<string, string>; total: string }
   expenses: { category: string; label: string; amount: string }[]
   now: Record<'customers_owe' | 'customers_overdue' | 'we_owe_suppliers' | 'stock_value_cost' | 'stock_value_retail' | 'unpaid_stock', string> & { parts_in_stock: number; low_stock: number; agents_out: number }
@@ -114,7 +114,7 @@ function Overview({ r }: { r: Report }) {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Sales" value={money(s.revenue)} hint={`${s.sales_count} sales · ${money(s.agent_revenue)} by agents`} />
         <StatCard label="Gross profit" value={money(s.gross_profit)} hint={`${s.margin}% margin`} />
-        <StatCard label="Net profit" value={money(s.net_profit)} tone={net < 0 ? 'warn' : undefined} hint="After expenses, commission and shortages" />
+        <StatCard label="Net profit" value={money(s.net_profit)} tone={net < 0 ? 'warn' : undefined} hint="After expenses, commission, loyalty and shortages" />
         <StatCard label="Money in" value={money(r.money_in.total)} hint="All payments received" />
       </div>
       {r.daily.length > 1 && (
@@ -142,6 +142,7 @@ function Overview({ r }: { r: Report }) {
           <Line label="Gross profit" value={s.gross_profit} strong />
           <Line label="Expenses" value={s.expenses} minus />
           <Line label="Agent commission" value={s.commission} minus />
+          <Line label="Mechanic loyalty paid" value={s.loyalty_paid ?? '0'} minus />
           <Line label="Agent shortages" value={s.shortages} minus />
           {Number(s.till_difference) !== 0 && <p className="flex justify-between gap-3 py-1"><span>Counter cash {Number(s.till_difference) < 0 ? 'short' : 'over'}</span><span className="tabular-nums">{Number(s.till_difference) < 0 ? '−' : '+'}{money(Math.abs(Number(s.till_difference)))}</span></p>}
           <p className={cn('mt-1 flex justify-between border-t-2 pt-2 text-base font-bold', net < 0 && 'text-destructive')}><span>Net profit</span><span className="tabular-nums">{money(s.net_profit)}</span></p>

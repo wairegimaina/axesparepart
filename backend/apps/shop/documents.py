@@ -64,8 +64,14 @@ def sale_doc(sale: ShopSale) -> dict:
                       "change": str(a.receipt.change) if a.receipt.change is not None and len(receipts) == 1 else None}
                      for a in receipts],
         "notes": sale.notes, "served_by": sale.sold_by.full_name if sale.sold_by_id else "",
-        "shop": _shop(), **_returns(sale),
+        "mechanic": _mechanic(sale), "shop": _shop(), **_returns(sale),
     }
+
+
+def _mechanic(sale: ShopSale | None) -> dict | None:
+    """The mechanic (fundi) who brought the sale, printed on the receipt."""
+    m = sale.mechanic if sale is not None and sale.mechanic_id else None
+    return {"name": m.name, "phone": m.phone, "points": sale.mechanic_points} if m else None
 
 
 def _returns(sale: ShopSale) -> dict:
@@ -111,6 +117,7 @@ def receipt_doc(r: ShopReceipt) -> dict:
         "change": str(r.change) if r.change is not None else None,
         "applied_to": [{"number": a.sale.number, "amount": str(a.amount), "balance": str(a.sale.balance)} for a in allocations],
         "account_balance": balance, "note": r.note,
+        "mechanic": _mechanic(allocations[0].sale) if len(allocations) == 1 else None,
         "served_by": r.received_by.full_name if r.received_by_id else "", "shop": _shop(),
         "printed_at": timezone.now(),
     }

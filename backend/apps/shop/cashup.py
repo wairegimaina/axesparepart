@@ -5,7 +5,7 @@ Expected cash in the till =
     opening (what was left in the till at the last cash-up)
   + cash taken at the counter (receipts, not counting agents' own sales)
   + cash agents handed in at check-in
-  - cash paid out: refunds, expenses, suppliers, agent commission
+  - cash paid out: refunds, expenses, suppliers, agent commission, mechanic loyalty payouts
 Staff count the cash and enter it; the difference (counted - expected) is over (+) or short (-).
 Cash taken out to the bank or by the owner is entered too, so tomorrow starts from what's left.
 M-Pesa received is shown so it can be checked against the M-Pesa statement.
@@ -19,7 +19,9 @@ from django.db.models import Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from .models import AgentLoad, AgentPayout, CashUp, ShopExpense, ShopReceipt, ShopReturn, ShopSupplierPayment, ShopSupplierReturn
+from .models import (
+    AgentLoad, AgentPayout, CashUp, MechanicPayout, ShopExpense, ShopReceipt, ShopReturn, ShopSupplierPayment, ShopSupplierReturn,
+)
 from .reports import bounds
 
 ZERO = Decimal("0")
@@ -48,12 +50,13 @@ def figures(day: date) -> dict:
         "expenses": _sum(ShopExpense.objects.filter(spent_on=day, method="cash"), "amount"),
         "suppliers": _sum(ShopSupplierPayment.objects.filter(voided_at__isnull=True, paid_at__range=(t0, t1), method="cash"), "amount"),
         "commission": _sum(AgentPayout.objects.filter(voided_at__isnull=True, paid_at__range=(t0, t1), method="cash"), "amount"),
+        "loyalty": _sum(MechanicPayout.objects.filter(voided_at__isnull=True, paid_at__range=(t0, t1), method="cash"), "amount"),
         "mpesa_in": _sum(receipts.filter(method="mpesa"), "amount"),
         "mpesa_refunds": _sum(returns.filter(refund_method="mpesa"), "refund_amount"),
         "bank_in": _sum(receipts.filter(method__in=["bank", "cheque"]), "amount"),
     }
     cash_in = b["cash_sales"] + b["agent_cash"] + b["supplier_refunds"]
-    cash_out = b["refunds"] + b["expenses"] + b["suppliers"] + b["commission"]
+    cash_out = b["refunds"] + b["expenses"] + b["suppliers"] + b["commission"] + b["loyalty"]
     opening = opening_for(day)
     return {
         "day": day.isoformat(), "opening": opening, "cash_in": cash_in, "cash_out": cash_out,

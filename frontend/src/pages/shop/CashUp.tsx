@@ -52,6 +52,7 @@ function Breakdown({ f }: { f: Pick<DayFigures, 'opening' | 'expected' | 'breakd
       <Row label="Expenses paid in cash" value={b.expenses} sign="−" />
       <Row label="Suppliers paid in cash" value={b.suppliers} sign="−" />
       <Row label="Commission paid in cash" value={b.commission} sign="−" />
+      {Number(b.loyalty || 0) > 0 && <Row label="Mechanic points paid in cash" value={b.loyalty} sign="−" />}
       <Row label="Should be in the till" value={f.expected} strong />
     </>
   )

@@ -16,8 +16,47 @@ export interface ShopSettings {
   payment_details: string
   receipt_footer: string
   quote_valid_days: number
+  /** Field agents earn this % of what they sell, unless they have their own. */
+  agent_commission_percent: string
+  loyalty_enabled: boolean
+  /** KES of sale for one point. */
+  loyalty_spend_per_point: string
+  /** KES paid for one point. */
+  loyalty_point_value: string
+  loyalty_min_redeem: number
   updated_at: string
 }
+
+export interface ShopMechanic {
+  id: number
+  name: string
+  phone: string
+  garage: string
+  notes: string
+  is_active: boolean
+  points: number
+  points_value: string
+  created_at: string
+}
+
+export interface MechanicPayout {
+  id: number
+  number: string
+  points: number
+  amount: string
+  method: string
+  method_display: string
+  reference: string
+  note: string
+  paid_at: string
+  paid_by_name: string
+  voided_at: string | null
+  void_reason: string
+}
+
+/** Points a sale of this total earns (same rounding as the server). */
+export const pointsFor = (total: number, s?: Pick<ShopSettings, 'loyalty_enabled' | 'loyalty_spend_per_point'>) =>
+  s?.loyalty_enabled && Number(s.loyalty_spend_per_point) > 0 ? Math.floor(total / Number(s.loyalty_spend_per_point) + 1e-9) : 0
 
 export interface ShopItem {
   id: number
@@ -189,6 +228,8 @@ export interface ShopDoc {
   returned?: string
   returns?: { number: string; date: string; value: string; refund: string | null; refund_method: string; items: string[] }[]
   served_by: string
+  /** The mechanic (fundi) who brought the sale. */
+  mechanic?: { name: string; phone: string; points: number } | null
   shop: { name: string; phone: string; email: string; address: string; kra_pin: string; payment_details: string; footer: string; receipt_width: 58 | 80 }
 }
 
@@ -242,6 +283,7 @@ export interface SaleDetail extends SaleRow {
   cancelled_at: string | null
   cancelled_by_name: string
   cancel_reason: string
+  mechanic: { id: number; name: string; phone: string; points: number } | null
 }
 
 export interface ReceiptRow {

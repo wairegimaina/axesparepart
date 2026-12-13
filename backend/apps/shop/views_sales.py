@@ -19,7 +19,7 @@ from apps.core.audit import audit
 from .permissions import HideProfitFromStaff, IsShop  # noqa: F401
 
 from . import documents, sales
-from .models import new_token, ShopCustomer, ShopPurchaseOrder, ShopQuotation, ShopReceipt, ShopReturn, ShopSale
+from .models import new_token, ShopCustomer, ShopMechanic, ShopPurchaseOrder, ShopQuotation, ShopReceipt, ShopReturn, ShopSale
 
 ZERO = Decimal("0")
 MONEY = DecimalField(max_digits=14, decimal_places=2)
@@ -248,11 +248,16 @@ class SaleDetailSerializer(SaleListSerializer):
         fields = SaleListSerializer.Meta.fields + [
             "subtotal", "discount", "cost_total", "profit", "notes", "lines", "receipts", "document", "token",
             "quotation_number", "cancelled_at", "cancelled_by_name", "cancel_reason", "returned_total", "returns",
-            "agent_open",
+            "agent_open", "mechanic",
         ]
 
     returns = serializers.SerializerMethodField()
     agent_open = serializers.SerializerMethodField()
+    mechanic = serializers.SerializerMethodField()
+
+    def get_mechanic(self, obj):
+        m = obj.mechanic
+        return {"id": m.id, "name": m.name, "phone": m.phone, "points": obj.mechanic_points} if m else None
 
     def get_returns(self, obj):
         return [return_row(r) for r in obj.returns.select_related("returned_by").prefetch_related("lines__sale_line")]
@@ -330,6 +335,7 @@ class ShopSaleViewSet(HideProfitFromStaff, mixins.ListModelMixin, mixins.Retriev
             user=request.user, lines=sales.parse_lines(d.get("lines") or [], wholesale=_wholesale(d)), customer=_customer_from(d),
             customer_name=d.get("customer_name", ""), customer_phone=d.get("customer_phone", ""),
             discount=d.get("discount", 0), payment=d.get("payment") or None, notes=d.get("notes", ""), wholesale=_wholesale(d),
+            mechanic=get_object_or_404(ShopMechanic, pk=d["mechanic_id"]) if d.get("mechanic_id") else None,
         )
         audit(request, "shop.sale", sale, total=str(sale.total))
         return Response(SaleDetailSerializer(self.get_queryset().get(pk=sale.pk)).data, status=status.HTTP_201_CREATED)

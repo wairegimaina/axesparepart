@@ -29,8 +29,9 @@ export function A4Document({ doc, className }: { doc: ShopDoc; className?: strin
         <p className="border-b-2 border-[#0b1b3f] px-1 py-1.5 text-xs text-neutral-700">{[s.address, s.kra_pin && `KRA PIN: ${s.kra_pin}`].filter(Boolean).join(' · ')}</p>
       )}
 
+      {(c || doc.mechanic) && <div className="mt-4 flex flex-wrap justify-between gap-6">
       {c && (
-        <div className="mt-4">
+        <div>
           <p className="text-xs font-semibold uppercase text-neutral-600">{doc.kind === 'quotation' ? 'Prepared for' : doc.kind === 'order' ? 'Order to' : isReceipt ? 'Received from' : 'Bill to'}</p>
           <p className="font-semibold">{c.name}</p>
           {c.contact && <p>{c.contact}</p>}
@@ -39,6 +40,15 @@ export function A4Document({ doc, className }: { doc: ShopDoc; className?: strin
           {c.kra_pin && <p>KRA PIN: {c.kra_pin}</p>}
         </div>
       )}
+      {doc.mechanic && (
+        <div className="text-right">
+          <p className="text-xs font-semibold uppercase text-neutral-600">Mechanic</p>
+          <p className="font-semibold">{doc.mechanic.name}</p>
+          {doc.mechanic.phone && <p>{doc.mechanic.phone}</p>}
+          {doc.kind === 'invoice' && doc.mechanic.points > 0 && <p className="text-xs text-neutral-600">{doc.mechanic.points} loyalty points earned</p>}
+        </div>
+      )}
+      </div>}
 
       {isReceipt ? (
         <div className="mt-6">
@@ -140,6 +150,7 @@ function ThermalDoc({ doc }: { doc: ShopDoc }) {
       <div className="c b">{doc.title.toUpperCase()}</div>
       <div className="row"><span>{doc.number}</span><span>{dateTime(doc.date)}</span></div>
       {doc.customer && <div>To: {doc.customer.name}{doc.customer.phone && ` ${doc.customer.phone}`}</div>}
+      {doc.mechanic && <div>Mechanic: {doc.mechanic.name}{doc.mechanic.phone && ` ${doc.mechanic.phone}`}{doc.kind === 'invoice' && doc.mechanic.points > 0 && ` (+${doc.mechanic.points} pts)`}</div>}
       {doc.valid_until && <div>Valid until {date(doc.valid_until)}</div>}
       {['cancelled', 'void', 'expired', 'declined'].includes(doc.status) && <div className="c b">*** {doc.status_display.toUpperCase()} ***</div>}
       <div className="hr" />

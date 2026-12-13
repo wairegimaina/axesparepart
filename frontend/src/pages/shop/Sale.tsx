@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { PageHeader, useBusy } from '@/components/common'
 import { CustomerPicker, walkIn, type CustomerChoice } from '@/components/shop/CustomerPicker'
+import { MechanicPicker } from '@/components/shop/MechanicPicker'
 import { DocActions } from '@/components/shop/DocPaper'
 import { cartTotals, LineEditor, PriceListSwitch, repriceLines, toApiLines, type CartLine } from '@/components/shop/LineEditor'
 import { emptyPayment, PaymentFields, toApiPayment, type PaymentDraft } from '@/components/shop/PaymentFields'
@@ -12,13 +13,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ApiError, post } from '@/lib/api'
 import { money } from '@/lib/format'
-import type { SaleDetail } from '@/lib/shop'
+import { pointsFor, useShopSettings, type SaleDetail, type ShopMechanic } from '@/lib/shop'
 
 export default function Sale() {
   const qc = useQueryClient()
   const [lines, setLines] = useState<CartLine[]>([])
   const [customer, setCustomer] = useState<CustomerChoice>(walkIn)
   const [wholesale, setWholesale] = useState(false)
+  const [mechanic, setMechanic] = useState<ShopMechanic | null>(null)
+  const settings = useShopSettings()
   const [discount, setDiscount] = useState('')
   const [payment, setPayment] = useState<PaymentDraft>(emptyPayment)
   const [amountTouched, setAmountTouched] = useState(false)
@@ -38,13 +41,13 @@ export default function Sale() {
   // A wholesale customer gets wholesale prices; the cashier can still switch.
   const pickCustomer = (c: CustomerChoice) => { setCustomer(c); switchPrices(!!c.customer?.is_wholesale) }
   const reset = () => {
-    setLines([]); setCustomer(walkIn()); setWholesale(false); setDiscount(''); setPayment(emptyPayment()); setAmountTouched(false); setNotes(''); setErrors({}); setDone(null)
+    setLines([]); setCustomer(walkIn()); setWholesale(false); setMechanic(null); setDiscount(''); setPayment(emptyPayment()); setAmountTouched(false); setNotes(''); setErrors({}); setDone(null)
   }
   const complete = () => run(async () => {
     setErrors({})
     try {
       const sale = await post<SaleDetail>('/shop/sales/', {
-        lines: toApiLines(lines), discount: discount || '0', notes, wholesale,
+        lines: toApiLines(lines), discount: discount || '0', notes, wholesale, mechanic_id: mechanic?.id,
         customer_id: customer.customer?.id, customer_name: customer.name, customer_phone: customer.phone,
         payment: toApiPayment(pay),
       })
@@ -67,6 +70,7 @@ export default function Sale() {
           <p className="mt-1 text-muted-foreground"><span className="font-mono">{done.number}</span> · {money(done.total)} · {done.document.status_display}</p>
           {change && <p className="mt-3 text-2xl font-semibold text-emerald-800">Change: {money(change)}</p>}
           {Number(done.balance) > 0 && <p className="mt-2 text-amber-700">{money(done.balance)} on {done.customer_display}'s account</p>}
+          {done.mechanic && <p className="mt-2 text-sm">{done.mechanic.name} earned <b>{done.mechanic.points} points</b></p>}
         </div>
         <div className="flex justify-center"><DocActions doc={done.document} size="lg" /></div>
         <div className="flex justify-center gap-2">
@@ -91,6 +95,8 @@ export default function Sale() {
             <CustomerPicker value={customer} onChange={pickCustomer} />
             {errors.customer && <p className="text-sm text-destructive">{errors.customer}</p>}
             <PriceListSwitch wholesale={wholesale} onChange={switchPrices} />
+            <MechanicPicker value={mechanic} onChange={setMechanic} points={pointsFor(t.total, settings.data)} />
+            {errors.mechanic && <p className="text-sm text-destructive">{errors.mechanic}</p>}
           </section>
           <section className="grid gap-3 surface p-4">
             <dl className="grid gap-1 text-sm">

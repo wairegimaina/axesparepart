@@ -37,7 +37,7 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
   })
   return (
     <>
-      <PageHeader title="Shop settings" description="Your shop's details for receipts and invoices, and the printer setup." />
+      <PageHeader title="Shop settings" description="Your shop's details for receipts and invoices, the printer, agent commission and mechanic loyalty points." />
       <form className="grid max-w-3xl gap-6" onSubmit={(e) => { e.preventDefault(); save() }}>
         <section className="grid gap-4 surface p-5">
           <h2 className="font-semibold">Shop details</h2>
@@ -106,6 +106,33 @@ function SettingsForm({ initial }: { initial: ShopSettings }) {
             </Field>
           </div>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={s.vat_enabled} onCheckedChange={(v) => up('vat_enabled', !!v)} /> Prices include VAT (VAT-registered). Documents show the VAT part.</label>
+        </section>
+
+        <section className="grid gap-4 surface p-5">
+          <h2 className="font-semibold">Commission and mechanic loyalty</h2>
+          <Field label="Field agent commission (%)" htmlFor="ss-agent" error={errors.agent_commission_percent}
+            hint={`Agents earn this share of what they sell: KES 10,000 of sales earns KES ${(100 * Number(s.agent_commission_percent || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 })}. One agent can have their own % (Field agents → Edit).`}>
+            <Input id="ss-agent" type="number" min="0" max="100" step="0.05" className="w-32" value={s.agent_commission_percent} onChange={(e) => up('agent_commission_percent', e.target.value)} />
+          </Field>
+          <label className="flex items-center gap-2 text-sm"><Checkbox checked={s.loyalty_enabled} onCheckedChange={(v) => up('loyalty_enabled', !!v)} /> Mechanics earn loyalty points on the sales they bring</label>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="KES of sale for 1 point" htmlFor="ss-spend" error={errors.loyalty_spend_per_point}>
+              <Input id="ss-spend" type="number" min="1" step="any" disabled={!s.loyalty_enabled} value={s.loyalty_spend_per_point} onChange={(e) => up('loyalty_spend_per_point', e.target.value)} />
+            </Field>
+            <Field label="1 point is worth (KES)" htmlFor="ss-value" error={errors.loyalty_point_value}>
+              <Input id="ss-value" type="number" min="0" step="any" disabled={!s.loyalty_enabled} value={s.loyalty_point_value} onChange={(e) => up('loyalty_point_value', e.target.value)} />
+            </Field>
+            <Field label="Fewest points to cash out" htmlFor="ss-min" error={errors.loyalty_min_redeem}>
+              <Input id="ss-min" type="number" min="0" disabled={!s.loyalty_enabled} value={s.loyalty_min_redeem} onChange={(e) => up('loyalty_min_redeem', Number(e.target.value))} />
+            </Field>
+          </div>
+          {s.loyalty_enabled && Number(s.loyalty_spend_per_point) > 0 && (
+            <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm">
+              A KES 10,000 sale earns the mechanic <b>{Math.floor(10000 / Number(s.loyalty_spend_per_point))} points</b>, worth{' '}
+              <b>KES {(Math.floor(10000 / Number(s.loyalty_spend_per_point)) * Number(s.loyalty_point_value || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 })}</b>
+              {' '}({((Number(s.loyalty_point_value || 0) / Number(s.loyalty_spend_per_point)) * 100).toFixed(2)}% back).
+            </p>
+          )}
         </section>
 
         <section className="grid gap-4 surface p-5">

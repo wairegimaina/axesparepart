@@ -25,7 +25,7 @@ from django.db.models import F, Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from . import services
+from . import loyalty, services
 from .models import (
     DocumentCounter, ShopCustomer, ShopItem, ShopQuotation, ShopQuotationLine, ShopReceipt, ShopReceiptAllocation,
     ShopReturn, ShopReturnLine, ShopSale, ShopSaleLine, ShopSettings, ShopStockMovement,
@@ -128,7 +128,7 @@ def customer_balance(customer: ShopCustomer, lock=False) -> Decimal:
 
 @transaction.atomic
 def create_sale(*, user, lines: list[Line], customer: ShopCustomer | None = None, customer_name="", customer_phone="",
-                discount=0, payment: dict | None = None, notes="", sold_at=None, wholesale=False) -> ShopSale:
+                discount=0, payment: dict | None = None, notes="", sold_at=None, wholesale=False, mechanic=None) -> ShopSale:
     subtotal, discount, total = _totals(lines, discount)
     paid = _money((payment or {}).get("amount"), "amount") if payment else ZERO
     if paid > total:
@@ -145,7 +145,7 @@ def create_sale(*, user, lines: list[Line], customer: ShopCustomer | None = None
                 f"Take at least KES {owing - room:,.0f} now, or raise their credit limit."
             ) if customer.credit_limit else f"{customer} has no credit. Take full payment or set a credit limit on their account."})
 
-    sale = ShopSale.objects.create(
+    sale = ShopSale(
         number=DocumentCounter.next("INV"), customer=customer,
         customer_name=(customer.business_name or customer.name) if customer else customer_name.strip()[:150],
         customer_phone=(customer.phone if customer else customer_phone.strip()[:20]),
@@ -153,6 +153,8 @@ def create_sale(*, user, lines: list[Line], customer: ShopCustomer | None = None
         wholesale=bool(wholesale), sold_at=sold_at or timezone.now(),
         due_date=(timezone.localdate() + timedelta(days=customer.payment_terms_days)) if owing > 0 else None,
     )
+    loyalty.award(sale, mechanic)
+    sale.save()
     # Take stock off, part by part, from the shelves or the store (lock items in id order to avoid deadlocks).
     need = defaultdict(int)
     for ln in lines:
@@ -355,7 +357,8 @@ def return_sale(*, sale: ShopSale, user, lines: list[dict], reason: str, refund:
     sale.total = new_total
     sale.returned_total += value
     sale.cost_total -= cost_back
-    sale.save(update_fields=["total", "returned_total", "cost_total", "updated_at"])
+    loyalty.recount(sale)
+    sale.save(update_fields=["total", "returned_total", "cost_total", "mechanic_points", "updated_at"])
     _recompute_paid([sale.id])
     return ret
 

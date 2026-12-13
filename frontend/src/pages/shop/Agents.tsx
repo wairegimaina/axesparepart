@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ApiError, get, patch, post, qs } from '@/lib/api'
 import { dateTime, money } from '@/lib/format'
 import type { Paginated } from '@/lib/types'
-import type { LoadRow, ShopAgent } from '@/lib/shop'
+import { useShopSettings, type LoadRow, type ShopAgent } from '@/lib/shop'
 import { cn } from '@/lib/utils'
 import { useShopOwner } from '@/hooks/useShopOwner'
 
@@ -107,7 +107,7 @@ function AgentDialog({ agent, onClose, onSaved }: { agent?: ShopAgent; onClose: 
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, run] = useBusy()
   const up = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
-  const main = useQuery({ queryKey: ['admin', 'settings'], queryFn: () => get<{ agent_commission_percent: string }>('/admin/settings/') })
+  const main = useShopSettings()
   const mainRate = main.data ? `${Number(main.data.agent_commission_percent)}%` : '…'
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -124,7 +124,7 @@ function AgentDialog({ agent, onClose, onSaved }: { agent?: ShopAgent; onClose: 
           </Field>
           <div className="grid gap-2 rounded-lg border p-3">
             <p className="text-sm font-medium">Commission (% of what they sell)</p>
-            <label className="flex items-center gap-2 text-sm"><Checkbox checked={!f.own_rate} onCheckedChange={(v) => setF({ ...f, own_rate: !v })} /> Use the main Settings rate ({mainRate})</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={!f.own_rate} onCheckedChange={(v) => setF({ ...f, own_rate: !v })} /> Use the Shop settings rate ({mainRate})</label>
             {f.own_rate && (
               <Field label="This agent's own %" htmlFor="ag-com" error={errors.commission_rate}>
                 <Input id="ag-com" type="number" min="0" max="100" step="any" value={f.commission_rate} onChange={up('commission_rate')} />

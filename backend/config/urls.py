@@ -18,6 +18,7 @@ from apps.payments import views as payments
 from apps.reports import views as reports
 from apps.shop import views as shop
 from apps.shop import views_agents as shop_agents
+from apps.shop import views_loyalty as shop_loyalty
 from apps.shop import views_buying as shop_buying
 from apps.shop import views_reports as shop_reports
 from apps.shop import views_sales as shop_sales
@@ -65,6 +66,7 @@ shop_api.register("suppliers", shop_buying.ShopSupplierViewSet, basename="shop-s
 shop_api.register("purchases", shop_buying.ShopPurchaseViewSet, basename="shop-purchase")
 shop_api.register("supplier-payments", shop_buying.ShopSupplierPaymentViewSet, basename="shop-supplier-payment")
 shop_api.register("agents", shop_agents.ShopAgentViewSet, basename="shop-agent")
+shop_api.register("mechanics", shop_loyalty.ShopMechanicViewSet, basename="shop-mechanic")
 shop_api.register("loads", shop_agents.AgentLoadViewSet, basename="shop-load")
 shop_api.register("expenses", shop_reports.ShopExpenseViewSet, basename="shop-expense")
 shop_api.register("staff", shop_reports.ShopStaffViewSet, basename="shop-staff")
