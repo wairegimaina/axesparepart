@@ -115,7 +115,9 @@ def receipt_doc(r: ShopReceipt) -> dict:
         "customer": customer, "amount": str(r.amount), "method": r.get_method_display(), "reference": r.reference,
         "tendered": str(r.tendered) if r.tendered is not None else None,
         "change": str(r.change) if r.change is not None else None,
-        "applied_to": [{"number": a.sale.number, "amount": str(a.amount), "balance": str(a.sale.balance)} for a in allocations],
+        # What each paid invoice was for, so the receipt shows the parts and how many.
+        "applied_to": [{"number": a.sale.number, "amount": str(a.amount), "balance": str(a.sale.balance), "total": str(a.sale.total),
+                        "lines": _lines(a.sale.lines.select_related("item"))} for a in allocations],
         "account_balance": balance, "note": r.note,
         "mechanic": _mechanic(allocations[0].sale) if len(allocations) == 1 else None,
         "served_by": r.received_by.full_name if r.received_by_id else "", "shop": _shop(),

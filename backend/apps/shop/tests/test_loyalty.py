@@ -79,3 +79,12 @@ class LoyaltyTests(TestCase):
         s.loyalty_enabled = False
         s.save()
         self.assertEqual(self.sell(5)["mechanic"]["points"], 0)
+
+    def test_receipt_lists_items(self):
+        """A payment receipt lists the parts and quantities of the invoice it paid."""
+        self.sell(3)
+        rc = self.api.get("/api/shop/receipts/").json()["results"][0]
+        doc = self.api.get(f"/api/shop/receipts/{rc['id']}/").json()["document"]
+        line = doc["applied_to"][0]["lines"][0]
+        self.assertEqual((line["description"][:10], line["quantity"], line["line_total"]), ("Brake shoe", 3, "1650.00"))
+        self.assertEqual(doc["applied_to"][0]["total"], "1650.00")

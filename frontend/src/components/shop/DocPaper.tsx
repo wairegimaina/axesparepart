@@ -54,8 +54,23 @@ export function A4Document({ doc, className }: { doc: ShopDoc; className?: strin
         <div className="mt-6">
           <p className="text-lg">Received <b>{moneyCents(doc.amount)}</b> by {doc.method}{doc.reference && ` (${doc.reference})`}.</p>
           {doc.tendered && <p>Cash given {moneyCents(doc.tendered)}{doc.change && `, change ${moneyCents(doc.change)}`}</p>}
+          {doc.applied_to?.map((a) => !!a.lines?.length && (
+            <div key={`items-${a.number}`} className="mt-5">
+              <p className="text-xs font-semibold uppercase text-neutral-600">Items on {a.number}</p>
+              <table className="mt-1 w-full border-collapse">
+                <thead><tr className="border-b border-black text-left"><th className="py-1.5">Item</th><th className="py-1.5 text-right">Qty</th><th className="py-1.5 text-right">Price</th><th className="py-1.5 text-right">Amount</th></tr></thead>
+                <tbody>{a.lines.map((l, i) => (
+                  <tr key={i} className="border-b border-neutral-300 align-top">
+                    <td className="py-1.5">{l.description}{l.part_number && <span className="block text-xs text-neutral-600">{l.part_number}</span>}</td>
+                    <td className="py-1.5 text-right">{l.quantity}</td><td className="py-1.5 text-right">{moneyCents(l.unit_price)}</td><td className="py-1.5 text-right">{moneyCents(l.line_total)}</td>
+                  </tr>
+                ))}</tbody>
+                {a.total && <tfoot><tr><td colSpan={3} className="py-1.5 text-right font-semibold">Invoice total</td><td className="py-1.5 text-right font-semibold">{moneyCents(a.total)}</td></tr></tfoot>}
+              </table>
+            </div>
+          ))}
           {!!doc.applied_to?.length && (
-            <table className="mt-4 w-full border-collapse">
+            <table className="mt-5 w-full border-collapse">
               <thead><tr className="border-b border-black text-left"><th className="py-1.5">For invoice</th><th className="py-1.5 text-right">Paid</th><th className="py-1.5 text-right">Still owing on it</th></tr></thead>
               <tbody>{doc.applied_to.map((a) => (
                 <tr key={a.number} className="border-b border-neutral-300"><td className="py-1.5 font-mono">{a.number}</td><td className="py-1.5 text-right">{moneyCents(a.amount)}</td><td className="py-1.5 text-right">{moneyCents(a.balance)}</td></tr>
@@ -160,7 +175,21 @@ function ThermalDoc({ doc }: { doc: ShopDoc }) {
           <div className="row"><span>{doc.method}</span><span>{doc.reference}</span></div>
           {doc.tendered && <div className="row"><span>Cash given</span><span>{money(doc.tendered)}</span></div>}
           {doc.change && <div className="row"><span>Change</span><span>{money(doc.change)}</span></div>}
-          {doc.applied_to?.map((a) => <div key={a.number} className="row"><span>For {a.number}</span><span>{money(a.amount)}</span></div>)}
+          {doc.applied_to?.map((a) => (
+            <div key={a.number}>
+              <div className="hr" />
+              <div className="b">For {a.number}</div>
+              {a.lines?.map((l, i) => (
+                <div key={i} className="line">
+                  <div>{l.description}</div>
+                  <div className="row"><span>{l.quantity} × {money(l.unit_price)}</span><span>{money(l.line_total)}</span></div>
+                </div>
+              ))}
+              {a.total && <div className="row"><span>Invoice total</span><span>{money(a.total)}</span></div>}
+              <div className="row b"><span>Paid now</span><span>{money(a.amount)}</span></div>
+              {Number(a.balance) > 0 && <div className="row"><span>Still owing on it</span><span>{money(a.balance)}</span></div>}
+            </div>
+          ))}
           {isMoney(doc.account_balance) && <><div className="hr" /><div className="row b"><span>Balance owing</span><span>{money(doc.account_balance)}</span></div></>}
         </>
       ) : (

@@ -220,7 +220,7 @@ export interface ShopDoc {
   reference?: string
   tendered?: string | null
   change?: string | null
-  applied_to?: { number: string; amount: string; balance: string }[]
+  applied_to?: { number: string; amount: string; balance: string; total?: string; lines?: { description: string; part_number: string; quantity: number; unit_price: string; line_total: string }[] }[]
   account_balance?: string | null
   note?: string
   notes?: string
