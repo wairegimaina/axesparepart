@@ -19,6 +19,7 @@ from apps.inventory.pricing import Markups
 from apps.inventory.queries import published_q
 from apps.notifications.service import notify, notify_admins, notify_supplier
 from apps.payments import commissions
+from apps.marketers import services as marketers
 from apps.payments.models import Payment, PaymentMethod, Refund
 from apps.suppliers.models import SupplierMember
 
@@ -198,7 +199,7 @@ def _require(obj, allowed, action):
 
 
 @transaction.atomic
-def place_order(customer, items, address: dict, notes: str = "", expected_total=None) -> Order:
+def place_order(customer, items, address: dict, notes: str = "", expected_total=None, ref: str = "") -> Order:
     # Customers don't choose how to pay at checkout: it's agreed on the confirmation call, and the
     # admin records the actual payment (cash, bank) when the money comes in.
     quote = build_quote(items, lock=True, county=address.get("county"))
@@ -216,7 +217,7 @@ def place_order(customer, items, address: dict, notes: str = "", expected_total=
 
     order = Order.objects.create(
         customer=customer, subtotal=quote.subtotal, delivery_fee=quote.delivery_fee, total=quote.total,
-        payment_method=PaymentMethod.TO_BE_AGREED, customer_notes=notes,
+        payment_method=PaymentMethod.TO_BE_AGREED, customer_notes=notes, marketer=marketers.credit_for(customer, ref),
         **{k: address.get(k, "") for k in ("recipient_name", "phone", "county", "town", "street_address", "delivery_notes")},
     )
     by_supplier: dict[int, SupplierOrder] = {}
@@ -405,6 +406,9 @@ def complete_order(order: Order, admin) -> Order:
     c = commissions.award(order, admin)
     if c:
         event(order, "commission", f"Commission earned by {_name(c.staff)}.", admin)
+    mc = marketers.award(order)
+    if mc:
+        event(order, "commission", f"Agent commission earned by {mc.marketer.name}.", admin)
     return order
 
 
@@ -471,6 +475,8 @@ def record_refund(order: Order, admin, amount: Decimal, method: str, reason: str
         taken = commissions.reverse_for_refund(order, amount)
         if taken:
             event(order, "commission", "Commission reduced for this refund.", admin)
+        if marketers.reverse_for_refund(order, amount):
+            event(order, "commission", "Agent commission reduced for this refund.", admin)
     event(order, "refund", f"Refund of KES {amount:,.0f} sent" + (f" (ref {reference})" if reference else "")
           + f". {reason.strip()}", admin, customer=True)
     notify(order.customer, "refund", f"Refund for order {order.number}", f"KES {amount:,.0f} refunded.",

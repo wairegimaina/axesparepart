@@ -54,6 +54,7 @@ class CheckoutSerializer(CartSerializer):
     save_address = serializers.BooleanField(default=True)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=1000)
     expected_total = serializers.DecimalField(max_digits=12, decimal_places=2, required=False)
+    ref = serializers.CharField(required=False, allow_blank=True, max_length=30, help_text="Website agent's code.")
 
     def validate(self, attrs):
         if not attrs.get("address_id") and not attrs.get("address"):
@@ -324,6 +325,7 @@ class AdminOrderSerializer(AdminOrderListSerializer):
     suggested_delivery_fee = serializers.SerializerMethodField()
     handled_by = serializers.SerializerMethodField()
     commission = serializers.SerializerMethodField()
+    marketer = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
@@ -333,8 +335,17 @@ class AdminOrderSerializer(AdminOrderListSerializer):
             "admin_notes", "subtotal", "delivery_fee", "amount_paid", "balance_due", "supplier_cost", "verified_at",
             "courier", "tracking_number", "dispatched_at", "delivered_at", "completed_at", "cancelled_at",
             "cancel_reason", "supplier_orders", "events", "payments", "refunds", "amount_refunded", "refund_due",
-            "handled_by", "commission",
+            "handled_by", "commission", "marketer",
         ]
+
+    def get_marketer(self, obj):
+        """The website agent credited with the order, and what they earned on it."""
+        m = obj.marketer
+        if m is None:
+            return None
+        c = getattr(obj, "marketer_commission", None)
+        return {"id": m.id, "name": m.name, "code": m.code, "placed_by_agent": obj.customer_id == m.user_id,
+                "commission": c and c.net_amount}
 
     def get_handled_by(self, obj):
         u = obj.handled_by

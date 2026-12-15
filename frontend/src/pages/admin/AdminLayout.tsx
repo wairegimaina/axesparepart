@@ -6,7 +6,7 @@ import { useMe } from '@/hooks/useAuth'
 const items: NavItem[] = [
   { label: 'Dashboard', to: '/admin', icon: LayoutDashboard, end: true },
   { label: 'My Shop', to: '/shop', icon: Store },
-  { label: 'Field agents', to: '/shop/agents', icon: Footprints },
+  { label: 'Field agents', to: '/admin/agents', icon: Footprints },
   {
     label: 'Orders', to: '/admin/orders', icon: ShoppingBag,
     children: [

@@ -101,7 +101,7 @@ class CustomerOrderViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, vie
                 if d.get("save_address"):
                     Address.objects.create(customer=request.user, **address)
             order = services.place_order(
-                request.user, d["items"], address, d.get("notes", ""), d.get("expected_total"),
+                request.user, d["items"], address, d.get("notes", ""), d.get("expected_total"), d.get("ref", ""),
             )
         return Response(CustomerOrderSerializer(self.get_queryset().get(pk=order.pk)).data, status=status.HTTP_201_CREATED)
 
@@ -242,7 +242,7 @@ class AdminOrderViewSet(OrdersStaffView, mixins.ListModelMixin, mixins.RetrieveM
     ordering_fields = ["created_at", "total"]
 
     def get_queryset(self):
-        qs = Order.objects.select_related("customer", "handled_by", "staff_commission").prefetch_related(
+        qs = Order.objects.select_related("customer", "handled_by", "staff_commission", "marketer__user", "marketer_commission").prefetch_related(
             Prefetch("supplier_orders", queryset=SupplierOrder.objects.select_related("supplier").prefetch_related("items")),
         )
         if self.action == "list":

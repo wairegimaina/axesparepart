@@ -39,6 +39,9 @@ const AccountLayout = lazy(() => import('@/pages/account/AccountLayout'))
 const AccountOrders = lazy(() => import('@/pages/account/Orders'))
 const AccountOrderDetail = lazy(() => import('@/pages/account/OrderDetail'))
 const AccountAddresses = lazy(() => import('@/pages/account/Addresses'))
+const AccountAgentSales = lazy(() => import('@/pages/account/AgentSales'))
+const AdminFieldAgents = lazy(() => import('@/pages/admin/FieldAgents').then((m) => ({ default: m.FieldAgentList })))
+const AdminFieldAgentDetail = lazy(() => import('@/pages/admin/FieldAgents').then((m) => ({ default: m.FieldAgentDetail })))
 const SupplierOrders = lazy(() => import('@/pages/supplier/Orders'))
 const SupplierOrderDetail = lazy(() => import('@/pages/supplier/OrderDetail'))
 const AdminOrders = lazy(() => import('@/pages/admin/Orders'))
@@ -102,6 +105,12 @@ const AgentApp = lazy(() => import('@/pages/agent/AgentApp'))
 const SharedDoc = lazy(() => import('@/pages/public/SharedDoc'))
 const SharedStatement = lazy(() => import('@/pages/public/SharedStatement'))
 
+/** /account: field agents start on their sales page, customers on their orders. */
+function AccountHome() {
+  const { data: me } = useMe()
+  return <Navigate to={me?.role === 'marketer' ? '/account/agent' : '/account/orders'} replace />
+}
+
 function Root() {
   return (
     <Suspense fallback={<Loading />}>
@@ -148,10 +157,11 @@ const router = createBrowserRouter([
             path: '/account',
             element: <AccountLayout />,
             children: [
-              { index: true, element: <Navigate to="/account/orders" replace /> },
+              { index: true, element: <AccountHome /> },
               { path: 'orders', element: <AccountOrders /> },
               { path: 'orders/:number', element: <AccountOrderDetail /> },
               { path: 'addresses', element: <AccountAddresses /> },
+              { path: 'agent', element: <AccountAgentSales /> },
               { path: 'support', element: <SupportList base="/account/support" /> },
               { path: 'support/new', element: <SupportNew base="/account/support" /> },
               { path: 'support/:number', element: <SupportDetail base="/account/support" orderBase="/account/orders" /> },
@@ -257,6 +267,8 @@ const router = createBrowserRouter([
           { path: 'support/:number', element: <AdminSupportDetail /> },
           { path: 'customers', element: <AdminCustomers /> },
           { path: 'customers/:id', element: <AdminCustomerDetail /> },
+          { path: 'agents', element: <AdminFieldAgents /> },
+          { path: 'agents/:id', element: <AdminFieldAgentDetail /> },
           { path: 'suppliers', element: <AdminSuppliers /> },
           { path: 'suppliers/:id', element: <AdminSupplierDetail /> },
           { path: 'listings', element: <AdminListings /> },

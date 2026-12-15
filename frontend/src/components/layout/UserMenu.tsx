@@ -1,10 +1,10 @@
-import { LayoutDashboard, LifeBuoy, LogOut, MapPin, Package, UserRound } from 'lucide-react'
+import { LayoutDashboard, LifeBuoy, LogOut, MapPin, Megaphone, Package, UserRound } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { homeFor, useLogout, useMe } from '@/hooks/useAuth'
+import { homeFor, isBuyer, useLogout, useMe } from '@/hooks/useAuth'
 import { useAuthDialog } from '@/hooks/useAuthDialog'
 import { cn } from '@/lib/utils'
 
@@ -37,15 +37,16 @@ export function UserMenu({ dark }: { dark?: boolean }) {
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
-        {me.role === 'customer' && (
+        {isBuyer(me) && (
           <>
+            {me.role === 'marketer' && <DropdownMenuItem onClick={() => navigate('/account/agent')}><Megaphone /> My sales</DropdownMenuItem>}
             <DropdownMenuItem onClick={() => navigate('/account/orders')}><Package /> My orders</DropdownMenuItem>
             <DropdownMenuItem onClick={() => navigate('/account/support')}><LifeBuoy /> Help</DropdownMenuItem>
             <DropdownMenuItem onClick={() => navigate('/account/addresses')}><MapPin /> Addresses</DropdownMenuItem>
             <DropdownMenuItem onClick={() => navigate('/account/settings')}><UserRound /> Account settings</DropdownMenuItem>
           </>
         )}
-        {portal !== '/' && (
+        {portal !== '/' && !isBuyer(me) && (
           <DropdownMenuItem onClick={() => navigate(portal)}>
             <LayoutDashboard /> {me.role === 'admin' ? 'Admin portal' : 'Supplier portal'}
           </DropdownMenuItem>

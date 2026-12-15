@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ErrorNote, Field, Loading } from '@/components/common'
+import { Input } from '@/components/ui/input'
 import { AddressFields, emptyAddress, type AddressDraft } from '@/components/AddressForm'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { useMe } from '@/hooks/useAuth'
+import { isBuyer, useMe } from '@/hooks/useAuth'
 import { ApiError, get, post } from '@/lib/api'
 import { useCart } from '@/lib/cart'
+import { storedRef } from '@/lib/referral'
 import { money } from '@/lib/format'
 import type { Address, CheckoutOptions, CustomerOrder } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -20,7 +22,8 @@ export default function Checkout() {
   const { lines, clear } = useCart()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const isCustomer = me?.role === 'customer'
+  const isCustomer = isBuyer(me)
+  const isAgent = me?.role === 'marketer'
   const options = useQuery({ queryKey: ['checkout-options'], queryFn: () => get<CheckoutOptions>('/checkout/options/') })
   const addresses = useQuery({ queryKey: ['addresses'], queryFn: () => get<Address[]>('/account/addresses/'), enabled: isCustomer })
 
@@ -31,6 +34,12 @@ export default function Checkout() {
   const quote = useQuote(county)
   const [addressErrors, setAddressErrors] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState('')
+  const [ref, setRef] = useState(storedRef)
+  const refCode = ref.replace(/[\s-]/g, '').toUpperCase()
+  const refCheck = useQuery({
+    queryKey: ['agent-code', refCode], queryFn: () => get<{ code: string; name: string }>(`/agents/code/${encodeURIComponent(refCode)}/`),
+    enabled: !isAgent && refCode.length >= 3, retry: false, staleTime: 300_000,
+  })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const placed = useRef<string | null>(null)
@@ -39,9 +48,10 @@ export default function Checkout() {
     if (addresses.data && addressId === null) {
       const def = addresses.data.find((a) => a.is_default) ?? addresses.data[0]
       setAddressId(def ? def.id : 'new')
-      if (!def && me) setDraft((d) => ({ ...d, recipient_name: me.full_name, phone: me.phone }))
+      // Field agents order for a customer: the delivery details are the customer's, not theirs.
+      if (!def && me && !isAgent) setDraft((d) => ({ ...d, recipient_name: me.full_name, phone: me.phone }))
     }
-  }, [addresses.data, addressId, me])
+  }, [addresses.data, addressId, me, isAgent])
 
   if (meLoading) return <Loading />
   if (!me) return <Navigate to="/login?next=/checkout" replace />
@@ -58,7 +68,7 @@ export default function Checkout() {
     setBusy(true)
     try {
       const body = {
-        items: lines, notes, expected_total: q.total,
+        items: lines, notes, expected_total: q.total, ...(!isAgent && refCheck.data ? { ref: refCheck.data.code } : {}),
         ...(addressId === 'new' ? { address: draft, save_address: true } : { address_id: addressId }),
       }
       const order = await post<CustomerOrder>('/account/orders/', body)
@@ -88,6 +98,11 @@ export default function Checkout() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <h1 className="mb-6 text-2xl font-semibold tracking-tight">Checkout</h1>
+      {isAgent && (
+        <p className="mb-6 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
+          You're ordering for a customer as a field agent. Put <strong>your customer's</strong> name, phone and address in the delivery details. This order is credited to you, and your commission shows in <Link to="/account/agent" className="text-primary underline">My sales</Link>.
+        </p>
+      )}
       <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
         <div className="grid content-start gap-6">
           <section className="surface p-5">
@@ -126,6 +141,14 @@ export default function Checkout() {
             <Field label="Order notes (optional)" htmlFor="notes" hint="e.g. bike model or number plate">
               <Textarea id="notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
             </Field>
+            {!isAgent && (
+              <div className="mt-4">
+                <Field label="Agent code (optional)" htmlFor="agent-ref"
+                  hint={refCheck.data ? `Agent: ${refCheck.data.name}` : refCode.length >= 3 && refCheck.isError ? 'No agent has this code. Check it, or leave it empty.' : 'If one of our field agents helped you, enter their code.'}>
+                  <Input id="agent-ref" className="max-w-48 uppercase" value={ref} onChange={(e) => setRef(e.target.value)} autoComplete="off" />
+                </Field>
+              </div>
+            )}
           </section>
         </div>
 

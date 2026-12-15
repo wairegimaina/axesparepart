@@ -16,6 +16,7 @@ interface MarketSettings {
   share_min_markup_percent: string
   default_low_stock_threshold: number
   staff_commission_percent: string
+  marketer_commission_percent: string
   currency: string
   delivery_fee: string
   free_delivery_threshold: string
@@ -35,7 +36,7 @@ export default function Settings() {
   const form = useForm<FormValues>({
     values: q.data ? {
       default_markup_percent: q.data.default_markup_percent, share_min_markup_percent: q.data.share_min_markup_percent, default_low_stock_threshold: String(q.data.default_low_stock_threshold),
-      staff_commission_percent: q.data.staff_commission_percent,
+      staff_commission_percent: q.data.staff_commission_percent, marketer_commission_percent: q.data.marketer_commission_percent,
       delivery_fee: q.data.delivery_fee, free_delivery_threshold: q.data.free_delivery_threshold,
       support_phone: q.data.support_phone, support_whatsapp: q.data.support_whatsapp,
       support_email: q.data.support_email, support_hours: q.data.support_hours,
@@ -77,12 +78,16 @@ export default function Settings() {
           </Field>
         </section>
         <section className="grid gap-5 surface p-5 sm:grid-cols-2">
-          <h2 className="font-semibold sm:col-span-2">Team commission</h2>
+          <h2 className="font-semibold sm:col-span-2">Commission</h2>
           <Field label="Commission on completed orders (%)" htmlFor="commission" error={e.staff_commission_percent?.message}
             hint={`Paid to the team member who handled the order, on its parts subtotal. A KES 10,000 order earns KES ${(100 * Number(form.watch('staff_commission_percent') || 0)).toLocaleString(undefined, { maximumFractionDigits: 2 })}. 0 = off.`}>
             <Input id="commission" type="number" step="0.05" min="0" {...form.register('staff_commission_percent')} />
           </Field>
-          <p className="self-end text-sm text-muted-foreground">Field agent commission and mechanic loyalty points are set in <Link to="/shop/settings" className="text-primary underline">My Shop → Settings</Link>.</p>
+          <Field label="Field agents: commission on website orders (%)" htmlFor="m-commission" error={e.marketer_commission_percent?.message}
+            hint={`Paid to the field agent who brought a website order (their link or code, or they placed it), on its parts subtotal once it completes. An agent can have their own %. 0 = off.`}>
+            <Input id="m-commission" type="number" step="0.05" min="0" {...form.register('marketer_commission_percent')} />
+          </Field>
+          <p className="text-sm text-muted-foreground sm:col-span-2">Commission for the shop's own agents, who carry shop stock, and mechanic loyalty points are set in <Link to="/shop/settings" className="text-primary underline">My Shop → Settings</Link>.</p>
         </section>
         <section className="grid gap-5 surface p-5 sm:grid-cols-2">
           <h2 className="font-semibold sm:col-span-2">Delivery</h2>

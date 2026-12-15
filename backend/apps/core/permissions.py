@@ -48,9 +48,11 @@ class OrdersStaffView:
 
 
 class IsCustomer(BasePermission):
+    """Buyers on the website: customers, and website sales agents placing orders for their customers."""
+
     def has_permission(self, request, view):
         user = request.user
-        return bool(user and user.is_authenticated and user.role == user.Role.CUSTOMER)
+        return bool(user and user.is_authenticated and user.role in (user.Role.CUSTOMER, user.Role.MARKETER))
 
 
 class IsSupplierMember(BasePermission):

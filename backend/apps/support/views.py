@@ -24,7 +24,7 @@ class IsRequester(IsAuthenticated):
         if not super().has_permission(request, view):
             return False
         user = request.user
-        if user.role == user.Role.CUSTOMER:
+        if user.role in (user.Role.CUSTOMER, user.Role.MARKETER):
             request.supplier = None
             return True
         membership = getattr(user, "supplier_membership", None)

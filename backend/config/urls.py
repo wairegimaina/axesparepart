@@ -12,6 +12,7 @@ from apps.core import seo
 from apps.core import views as core
 from apps.deliveries import views as deliveries
 from apps.inventory import views as inventory
+from apps.marketers import views as marketers
 from apps.notifications.views import NotificationViewSet
 from apps.orders import views as orders
 from apps.payments import views as payments
@@ -118,6 +119,9 @@ admin_urls = [
     path("commissions/", reports.AdminCommissionBalancesView.as_view()),
     path("commissions/<int:pk>/", reports.AdminCommissionStatementView.as_view()),
     path("my-commission/", reports.MyCommissionView.as_view()),
+    path("marketers/", marketers.AdminMarketerListView.as_view()),
+    path("marketers/<int:pk>/", marketers.AdminMarketerDetailView.as_view()),
+    path("marketers/<int:pk>/payout/", marketers.AdminMarketerPayoutView.as_view()),
     path("", include(admin_api.urls)),
 ]
 
@@ -132,6 +136,8 @@ urlpatterns = [
     path("api/brands/", catalogue.BrandListView.as_view()),
     path("api/cart/quote/", orders.CartQuoteView.as_view()),
     path("api/checkout/options/", orders.CheckoutOptionsView.as_view()),
+    path("api/agents/code/<str:code>/", marketers.ReferralCodeView.as_view()),
+    path("api/account/agent/", marketers.MyAgentView.as_view()),
     path("api/delivery/counties/", deliveries.CountyListView.as_view()),
     path("api/business-categories/", suppliers.BusinessCategoryListView.as_view()),
     path("api/supplier/", include(supplier_urls)),

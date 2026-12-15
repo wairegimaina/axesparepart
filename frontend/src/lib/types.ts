@@ -1,4 +1,4 @@
-export type Role = 'admin' | 'supplier' | 'customer' | 'agent' | 'shop'
+export type Role = 'admin' | 'supplier' | 'customer' | 'agent' | 'shop' | 'marketer'
 export type MemberRole = 'owner' | 'manager' | 'sales' | 'inventory'
 export type SupplierStatus = 'pending' | 'approved' | 'rejected' | 'suspended'
 export type ListingStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'archived'
@@ -587,6 +587,8 @@ export interface AdminOrder extends AdminOrderSummary {
   handled_by: { id: number; name: string } | null
   /** Set once the order completes. Orders staff only see their own. */
   commission: { staff_id: number; rate_percent: string; base_amount: string; amount: string; reversed_amount: string; net_amount: string; earned_at: string } | null
+  /** Field agent (website sales) credited with the order: their link or code, or they placed it. */
+  marketer: { id: number; name: string; code: string; placed_by_agent: boolean; commission: string | number | null } | null
 }
 
 export interface CheckoutOptions {

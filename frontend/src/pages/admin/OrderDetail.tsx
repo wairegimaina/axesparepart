@@ -407,6 +407,15 @@ function HandlerSection({ order: o, canChange, busy, onChange }: { order: AdminO
       ) : (
         <div className="flex justify-between"><span className="text-muted-foreground">Handled by</span><span>{o.handled_by?.name ?? 'Set when confirmed'}</span></div>
       )}
+      {o.marketer && (
+        <div className="mt-2 flex justify-between gap-2 border-t pt-2">
+          <span className="text-muted-foreground">Field agent</span>
+          <span className="text-right">
+            {canChange ? <Link to={`/admin/agents/${o.marketer.id}`} className="hover:underline">{o.marketer.name}</Link> : o.marketer.name} <span className="font-mono text-xs text-muted-foreground">{o.marketer.code}</span>
+            <span className="block text-xs text-muted-foreground">{o.marketer.placed_by_agent ? 'Agent placed this order' : 'Customer used their link or code'}{o.marketer.commission != null && ` · earned ${moneyCents(o.marketer.commission)}`}</span>
+          </span>
+        </div>
+      )}
       {c && (
         <dl className="mt-2 grid gap-1 border-t pt-2">
           <div className="flex justify-between"><dt className="text-muted-foreground">{c.rate_percent}% of {money(c.base_amount)}</dt><dd className="tabular-nums">{moneyCents(c.amount)}</dd></div>

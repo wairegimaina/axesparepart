@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { useMe } from '@/hooks/useAuth'
+import { isBuyer, useMe } from '@/hooks/useAuth'
 import { useAuthDialog } from '@/hooks/useAuthDialog'
 import { useCartCount } from '@/lib/cart'
+import { rememberRef } from '@/lib/referral'
 import { cn } from '@/lib/utils'
 import { Logo } from './Logo'
 import { NotificationBell } from './PortalLayout'
@@ -76,6 +77,9 @@ export function PublicLayout() {
   const pastHero = usePastHero(onHome)
   const { data: me } = useMe()
   const openAuth = useAuthDialog((st) => st.open)
+  // A field agent's link (/?ref=CODE): remember the code so their customer's order is credited to them.
+  const ref = new URLSearchParams(useLocation().search).get('ref')
+  useEffect(() => { if (ref) rememberRef(ref) }, [ref])
   return (
     <div className="flex min-h-svh flex-col bg-background">
       <header className="sticky top-0 z-30 bg-brand text-brand-foreground print:hidden">
@@ -91,7 +95,7 @@ export function PublicLayout() {
             onHome && !pastHero && 'pointer-events-none invisible -translate-y-1 opacity-0',
           )} />
           <div className="ml-auto flex items-center gap-1 lg:ml-0">
-            {me?.role === 'customer' && <NotificationBell base="/account" dark />}
+            {isBuyer(me) && <NotificationBell base="/account" dark />}
             <CartButton />
             <UserMenu dark />
           </div>

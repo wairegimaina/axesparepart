@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { EmptyState, Loading } from '@/components/common'
 import { QuantityInput } from '@/components/QuantityInput'
 import { Button } from '@/components/ui/button'
-import { useMe } from '@/hooks/useAuth'
+import { isBuyer, useMe } from '@/hooks/useAuth'
 import { useAuthDialog } from '@/hooks/useAuthDialog'
 import { post } from '@/lib/api'
 import { useCart } from '@/lib/cart'
@@ -48,7 +48,7 @@ export default function Cart() {
     )
   if (!quote.data) return <Loading />
   const q = quote.data
-  const sellerAccount = me && me.role !== 'customer'
+  const sellerAccount = me && !isBuyer(me)
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">

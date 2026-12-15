@@ -69,6 +69,9 @@ class Order(TimeStampedModel):
     handled_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="handled_orders",
         help_text="Team member who earns the commission when the order completes. Set when it is confirmed.")
+    marketer = models.ForeignKey(
+        "marketers.Marketer", null=True, blank=True, on_delete=models.SET_NULL, related_name="orders",
+        help_text="Website sales agent credited with this order (their link or code, or they placed it).")
     call_attempts = models.PositiveSmallIntegerField(default=0, help_text="Confirmation calls with no answer.")
     last_call_at = models.DateTimeField(null=True, blank=True)
     courier = models.CharField(max_length=80, blank=True)
